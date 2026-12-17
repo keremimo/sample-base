@@ -570,6 +570,9 @@ bool gadget_put_network_back(std::string& error, const std::string& root, const 
     for (const auto& entry : order) {
         if (entry == name) { wanted.push_back(network); continue; }
         for (const auto& link : current) if (link_name(link) == entry) wanted.push_back(link);
+        // Ended half way the last time, its links taken and not made again: linked again while the function is there.
+        const std::string target = gadget + "/functions/" + entry;
+        if (!has(entry) && entry.find('/') == std::string::npos && exists(target)) wanted.push_back({config + "/" + entry, target});
     }
     if (!has(name)) wanted.push_back(network);
     for (const auto& link : current) {

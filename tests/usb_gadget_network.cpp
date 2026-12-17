@@ -105,6 +105,12 @@ int main(int argc, char** argv) {
     CHECK(back() && (made == std::vector<std::string> {"uac2.audio", "uvc.screen", "midi.midi", "ncm.network"}));
     fs::remove(config / "uvc.screen");
 
+    // Ended half way the last time, every link taken and none made again: all of them come back, in their order. One
+    // whose function has gone does not.
+    put(saved, "ncm.network 02:03:69:cd:0b:40 06:54:02:dd:d8:e7 5 1514 WINNCM - uac2.audio ncm.network midi.midi uvc.gone\n");
+    for (auto name : {"uac2.audio", "ncm.network", "midi.midi"}) fs::remove(config / name);
+    CHECK(back() && (made == std::vector<std::string> {"uac2.audio", "ncm.network", "midi.midi"}) && !fs::exists(saved));
+
     // It will not go: an error, its link back, nothing kept.
     put(network / "ifname", "usb0\n"); // named once it is bound
     refuse_removal = true;
