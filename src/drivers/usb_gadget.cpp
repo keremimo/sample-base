@@ -8,6 +8,7 @@
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <functional>
 #include <mutex>
 #include <sstream>
@@ -497,4 +498,106 @@ std::string describe(const GadgetChange& change) {
     case GadgetChange::Result::Failed: out << "gadget change failed: " << change.error; break;
     }
     return out.str();
+}
+
+bool gadget_network_out(const std::string& saved) { return access(saved.c_str(), F_OK) == 0; }
+
+bool gadget_take_network_out(std::string& error, const std::string& root, const std::string& saved, const std::string& net) {
+    std::lock_guard<std::recursive_mutex> lock(relinking);
+    std::string gadget, config, name;
+    if (!first_gadget(root, gadget, config)) return true;
+    for (const auto& entry : entries(gadget + "/functions"))
+        if (entry.rfind("ncm.", 0) == 0) { name = entry; break; }
+    if (name.empty()) return true;
+    const std::string function = gadget + "/functions/" + name, ids = function + "/os_desc/interface.ncm/";
+    // The interface still hangs on the gadget, now unbound: its "device" link is there (it may point at nothing).
+    std::string interface;
+    struct stat info;
+    if (!read_line(function + "/ifname", interface) || lstat((net + "/" + interface + "/device").c_str(), &info) != 0) return true;
+
+    std::string line = name;
+    for (const auto& value : {function + "/dev_addr", function + "/host_addr", function + "/qmult", function + "/max_segment_size",
+                              ids + "compatible_id", ids + "sub_compatible_id"}) {
+        std::string text;
+        read_line(value, text);
+        text = text.c_str(); // the IDs are eight bytes, filled up with zeros
+        line += " " + (text.empty() ? "-" : text);
+    }
+    const auto links = function_links(gadget);
+    for (const auto& link : links) line += " " + link_name(link);
+    if (!write_text(saved, line + "\n", error, O_WRONLY | O_CREAT | O_TRUNC)) return false;
+
+    std::vector<Link> removed;
+    bool ok = true;
+    for (const auto& link : links) {
+        if (link.target != function) continue;
+        if (unlink(link.path.c_str()) == 0) removed.push_back(link);
+        else { ok = false; error = link.path + ": " + std::strerror(errno); }
+    }
+    if (ok && rmdir(function.c_str()) == 0) return true;
+    if (ok) error = function + ": " + std::strerror(errno);
+    for (const auto& link : removed) (void)!symlink(link.target.c_str(), link.path.c_str());
+    unlink(saved.c_str());
+    return false;
+}
+
+bool gadget_put_network_back(std::string& error, const std::string& root, const std::string& saved) {
+    std::lock_guard<std::recursive_mutex> lock(relinking);
+    std::ifstream in(saved);
+    if (!in) return true;
+    std::string name, values[6], linked;
+    in >> name;
+    for (auto& value : values) in >> value;
+    const bool ours = bool(in) && name.rfind("ncm.", 0) == 0 && name.find('/') == std::string::npos;
+    std::vector<std::string> order;
+    while (in >> linked) order.push_back(linked);
+    std::string gadget, config;
+    if (!ours || !first_gadget(root, gadget, config)) {
+        error = ours ? "no USB gadget" : saved + " unreadable";
+        unlink(saved.c_str());
+        return false;
+    }
+    const std::string function = gadget + "/functions/" + name, ids = function + "/os_desc/interface.ncm/";
+
+    // The links as they were; a webcam or a drive linked meanwhile has its own place, and the network function goes
+    // last beside one (gadget_add_storage(), gadget_add_mirror()).
+    const auto current = function_links(gadget);
+    const Link network {config + "/" + name, function};
+    std::vector<Link> wanted;
+    auto has = [&](const std::string& link) {
+        return std::any_of(wanted.begin(), wanted.end(), [&](const Link& other) { return link_name(other) == link; });
+    };
+    for (const auto& entry : order) {
+        if (entry == name) { wanted.push_back(network); continue; }
+        for (const auto& link : current) if (link_name(link) == entry) wanted.push_back(link);
+    }
+    if (!has(name)) wanted.push_back(network);
+    for (const auto& link : current) {
+        if (has(link_name(link))) continue;
+        auto at = wanted.end();
+        if (link_name(link).rfind("uvc.", 0) == 0) {
+            at = std::find_if(wanted.begin(), wanted.end(), [](const Link& other) { return link_name(other).rfind("uac2.", 0) == 0; });
+            at = at == wanted.end() ? wanted.begin() : at + 1;
+        }
+        wanted.insert(at, link);
+    }
+    if (std::any_of(wanted.begin(), wanted.end(), [](const Link& link) {
+            return link_name(link).rfind("uvc.", 0) == 0 || link_name(link).rfind("mass_storage.", 0) == 0;
+        }))
+        std::stable_partition(wanted.begin(), wanted.end(), [&](const Link& link) { return link.target != function; });
+
+    bool ok = true;
+    for (const auto& link : current) unlink(link.path.c_str());
+    if (mkdir(function.c_str(), 0755) != 0 && errno != EEXIST) { ok = false; error = function + ": " + std::strerror(errno); }
+    const std::string files[6] {function + "/dev_addr", function + "/host_addr", function + "/qmult", function + "/max_segment_size",
+                                ids + "compatible_id", ids + "sub_compatible_id"};
+    for (size_t i = 0; ok && i < 6; ++i)
+        if (values[i] != "-") {
+            std::string refused;
+            if (!write_text(files[i], values[i] + "\n", refused) && error.empty()) error = refused;
+        }
+    for (const auto& link : wanted)
+        if (symlink(link.target.c_str(), link.path.c_str()) != 0) { ok = false; error = link.path + ": " + std::strerror(errno); }
+    if (ok) unlink(saved.c_str()); // else it is tried again at the next switch or start
+    return ok && error.empty();
 }

@@ -85,6 +85,14 @@ class RuntimeTests(unittest.TestCase):
             compile_fixture(binary, "tests/usb_gadget.cpp", "src/drivers/usb_gadget.cpp")
             subprocess.run([str(binary), temp], check=True, timeout=10)
 
+    def test_usb_gadget_network_out_while_the_port_is_a_host(self):
+        with tempfile.TemporaryDirectory() as temp:
+            binary = Path(temp) / "usb-gadget-network"
+            folder = Path(temp) / "fake"
+            folder.mkdir()
+            compile_fixture(binary, "tests/usb_gadget_network.cpp", "src/drivers/usb_gadget.cpp")
+            subprocess.run([str(binary), str(folder)], check=True, timeout=10)
+
     def test_usb_network_machine_id(self):
         with tempfile.TemporaryDirectory() as temp:
             binary = Path(temp) / "usb-network"

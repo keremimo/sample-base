@@ -129,3 +129,26 @@ MirrorLink gadget_add_mirror(const MirrorFormat& format, std::string& error, con
 bool gadget_mirror_linked(const std::string& root = gadget_root);
 // Unlinks the function (the gadget rebinds) and removes it.
 bool gadget_remove_mirror(std::string& error, const std::string& root = gadget_root);
+
+// The gadget's network function while the port is a USB host. On firmware
+// 1.3's kernel (6.12) its interface, usb0, outlives the gadget's binding, and
+// dwc3 frees the gadget device usb0 hangs on when the port becomes a host:
+// the next listing of the network's interfaces (getifaddrs(), networkd,
+// connman) reads freed memory in rtnl_fill_ifinfo() and can stop the kernel,
+// which restarts the MPC (issue 170). So the function, and usb0 with it, goes
+// before the switch and is made again after it, as it was. A kernel that
+// takes usb0 off the gadget at the unbind (6.18) is left alone.
+//
+// What it was is kept as one line, "<function> <dev_addr> <host_addr> <qmult>
+// <max_segment_size> <compatible_id> <sub_compatible_id> <the links in their
+// order>" ("-" for an empty one), which install/restore-stock.sh reads too.
+constexpr const char* gadget_saved_network = "/run/sample-base-usb-network";
+// Both with the gadget unbound, which it stays: the caller binds it.
+// False: the function is linked as before, and the port must not become a host.
+bool gadget_take_network_out(std::string& error, const std::string& root = gadget_root,
+                             const std::string& saved = gadget_saved_network, const std::string& net = "/sys/class/net");
+// Nothing kept: nothing to do. False with the function linked again when only
+// one of its values was refused.
+bool gadget_put_network_back(std::string& error, const std::string& root = gadget_root, const std::string& saved = gadget_saved_network);
+// The function is out: gadget_put_network_back() is owed.
+bool gadget_network_out(const std::string& saved = gadget_saved_network);

@@ -266,6 +266,53 @@ class RecoveryScriptTests(unittest.TestCase):
                 self.assertEqual(os.readlink(config / name), str(configfs / "ac50/functions" / name))
             self.assertFalse(saved.exists())
 
+    def test_network_function_made_again_before_stock(self):
+        # An app killed while the port was a USB host: the network function it took out is made again, linked in its
+        # old order, before the gadget is bound.
+        source = (Path(__file__).resolve().parents[1] / "install/restore-stock.sh").read_text()
+        for mode in ("host", "device"):
+            with tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                systemctl = root / "systemctl"
+                systemctl.write_text('#!/bin/sh\nif [ "$1" = is-system-running ]; then echo running; exit 0; fi\n')
+                systemctl.chmod(0o755)
+                tools = root / "bin"
+                tools.mkdir()
+                (tools / "ln").write_text('#!/bin/sh\nprintf "%s\\n" "${3##*/}" >> "$FIXTURE_ROOT/ln"\nexec /bin/ln "$@"\n')
+                # configfs makes a function's os_desc folder with it.
+                (tools / "mkdir").write_text('#!/bin/sh\n/bin/mkdir "$@" && /bin/mkdir -p "$1/os_desc/interface.ncm"\n')
+                for tool in ("ln", "mkdir"):
+                    (tools / tool).chmod(0o755)
+                configfs, saved, role, udc = root / "configfs", root / "usb-network", root / "mode", root / "udc"
+                role.write_text(mode + "\n")
+                udc.write_text("")
+                config = configfs / "ac50/configs/c.1"
+                config.mkdir(parents=True)
+                (configfs / "ac50/UDC").write_text("\n" if mode == "host" else "fcc00000.usb\n")
+                for name in ("uac2.audio", "midi.midi"):
+                    (configfs / "ac50/functions" / name).mkdir(parents=True)
+                    (config / name).symlink_to(configfs / "ac50/functions" / name)
+                saved.write_text("ncm.network 02:03:69:cd:0b:40 06:54:02:dd:d8:e7 7 1514 WINNCM - uac2.audio ncm.network midi.midi\n")
+                script = root / "restore.sh"
+                script.write_text(source.replace("/bin/systemctl", shlex.quote(str(systemctl)))
+                                  .replace("/sys/kernel/config/usb_gadget", str(configfs))
+                                  .replace("/sys/kernel/debug/usb/fcc00000.usb/mode", str(role))
+                                  .replace("/sys/class/udc/fcc00000.usb", str(udc))
+                                  .replace("/run/sample-base-usb-network", str(saved)))
+                subprocess.run(["sh", str(script)], check=True,
+                               env={**os.environ, "FIXTURE_ROOT": temp, "PATH": str(tools) + ":" + os.environ["PATH"]})
+                network = configfs / "ac50/functions/ncm.network"
+                self.assertEqual((network / "dev_addr").read_text(), "02:03:69:cd:0b:40\n")
+                self.assertEqual((network / "host_addr").read_text(), "06:54:02:dd:d8:e7\n")
+                self.assertEqual((network / "qmult").read_text(), "7\n")
+                self.assertEqual((network / "os_desc/interface.ncm/compatible_id").read_text(), "WINNCM\n")
+                self.assertFalse((network / "os_desc/interface.ncm/sub_compatible_id").exists())
+                self.assertEqual((root / "ln").read_text().split(), ["uac2.audio", "ncm.network", "midi.midi"])
+                self.assertEqual(os.readlink(config / "ncm.network"), str(network))
+                self.assertEqual((configfs / "ac50/UDC").read_text(), "fcc00000.usb\n")
+                self.assertEqual(role.read_text(), "device\n")
+                self.assertFalse(saved.exists())
+
     def test_screen_mirror_webcam_taken_out_before_stock(self):
         source = (Path(__file__).resolve().parents[1] / "install/restore-stock.sh").read_text()
         with tempfile.TemporaryDirectory() as temp:

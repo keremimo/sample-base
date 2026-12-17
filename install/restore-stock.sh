@@ -10,6 +10,7 @@ esac
 # The USB-C port left a USB host (an app's USB host switch, dwc3's debugfs
 # mode) goes back to a device before anything else: dwc3 a device, then the
 # gadget bound once dwc3 has added its UDC again.
+HOSTED=
 DWC3_MODE=/sys/kernel/debug/usb/fcc00000.usb/mode
 case "$(cat "$DWC3_MODE" 2>/dev/null || true)" in host|otg)
     { echo device > "$DWC3_MODE"; } 2>/dev/null || true
@@ -17,13 +18,46 @@ case "$(cat "$DWC3_MODE" 2>/dev/null || true)" in host|otg)
         [ -e /sys/class/udc/fcc00000.usb ] && break
         sleep 1
     done
+    HOSTED=1
+    ;;
+esac
+# The network function an app took out while the port was a host
+# (gadget_take_network_out() in src/drivers/usb_gadget.h) is made again as the
+# kept line says, linked in its old order.
+NETWORK_SAVED=/run/sample-base-usb-network
+NETWORK=
+if [ -r "$NETWORK_SAVED" ]; then read -r NETWORK DEV_ADDR HOST_ADDR QMULT SEGMENT ID SUB_ID ORDER < "$NETWORK_SAVED" || true; fi
+case "$NETWORK" in */*) NETWORK= ;; ncm.*) ;; *) NETWORK= ;; esac
+for GADGET in /sys/kernel/config/usb_gadget/*; do
+    [ -n "$NETWORK" ] && [ -e "$GADGET/UDC" ] || continue
+    UDC=$(cat "$GADGET/UDC" 2>/dev/null || true)
+    { [ -z "$UDC" ] || echo > "$GADGET/UDC"; } 2>/dev/null || true
+    FUNCTION=$GADGET/functions/$NETWORK
+    [ -d "$FUNCTION" ] || mkdir "$FUNCTION" 2>/dev/null || true
+    for ENTRY in "dev_addr=$DEV_ADDR" "host_addr=$HOST_ADDR" "qmult=$QMULT" "max_segment_size=$SEGMENT" \
+            "os_desc/interface.ncm/compatible_id=$ID" "os_desc/interface.ncm/sub_compatible_id=$SUB_ID"; do
+        { [ "${ENTRY#*=}" = - ] || echo "${ENTRY#*=}" > "$FUNCTION/${ENTRY%%=*}"; } 2>/dev/null || true
+    done
+    for CONFIG in "$GADGET"/configs/*/; do
+        for NAME in $ORDER; do
+            case "$NAME" in *[!a-zA-Z0-9._]*) continue ;; esac
+            [ -d "$GADGET/functions/$NAME" ] || continue
+            rm -f "$CONFIG$NAME" 2>/dev/null || true
+            ln -s "$GADGET/functions/$NAME" "$CONFIG$NAME" 2>/dev/null || true
+        done
+        break
+    done
+    { [ -z "$UDC" ] || echo "$UDC" > "$GADGET/UDC"; } 2>/dev/null || true
+    break
+done
+rm -f "$NETWORK_SAVED"
+if [ -n "$HOSTED" ]; then
     for GADGET in /sys/kernel/config/usb_gadget/*; do
         [ -e "$GADGET/UDC" ] || continue
         { [ -n "$(cat "$GADGET/UDC" 2>/dev/null)" ] || echo fcc00000.usb > "$GADGET/UDC"; } 2>/dev/null || true
         break
     done
-    ;;
-esac
+fi
 # A card lent to a computer (src/drivers/card_share.h) comes back next: the
 # medium out of the gadget even if the computer holds it, the mass-storage
 # function unlinked and removed, the other functions linked again in the
