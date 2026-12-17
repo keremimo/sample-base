@@ -122,9 +122,8 @@ std::mutex access_lock;
 std::function<bool(uint32_t, const std::string&)> access_rule;
 
 bool may_watch(uint32_t peer, const std::string& cookies) {
-    std::function<bool(uint32_t, const std::string&)> rule;
-    { std::lock_guard<std::mutex> guard(access_lock); rule = access_rule; }
-    return !rule || rule(peer, cookies);
+    std::lock_guard<std::mutex> guard(access_lock); // kept while it is asked: one taken away is not being asked any more
+    return !access_rule || access_rule(peer, cookies);
 }
 
 // A header's value in a request's head: `name` in lower case, "\r\ncookie:". Empty without one.

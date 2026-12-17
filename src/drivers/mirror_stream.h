@@ -32,7 +32,8 @@
 // Who may watch, for every stream of this process: asked with the IPv4
 // address that asks (network order) and its Cookie header, on the stream's
 // thread; asked again each second for a stream that is open, which ends once
-// it says no. Any thread. Unset: whoever reaches the port.
+// it says no. Any thread; returns once the rule before is not being asked any
+// more. The rule sets no other. Unset: whoever reaches the port.
 void set_mirror_access(std::function<bool(uint32_t peer, const std::string& cookies)> rule);
 
 class MirrorStream {
