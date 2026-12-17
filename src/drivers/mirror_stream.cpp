@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cstring>
 #include <iostream>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -36,6 +37,7 @@ using mirror_frame::screen_width;
 constexpr int jpeg_quality = 90;
 constexpr size_t request_limit = 8 * 1024;
 constexpr auto request_time = std::chrono::seconds(5), still_time = std::chrono::seconds(2);
+constexpr auto access_time = std::chrono::seconds(1); // how often an open stream's viewer is asked about again
 constexpr unsigned sockets_max = 16; // viewers, pictures and pages being asked for
 
 const char boundary[] = "screen";
@@ -116,8 +118,33 @@ std::string reply(int status, const char* words, const std::string& type, const 
 }
 std::string refuse(int status, const char* words, bool head = false) { return reply(status, words, "text/plain; charset=utf-8", std::string(words) + '\n', head); }
 
+std::mutex access_lock;
+std::function<bool(uint32_t, const std::string&)> access_rule;
+
+bool may_watch(uint32_t peer, const std::string& cookies) {
+    std::function<bool(uint32_t, const std::string&)> rule;
+    { std::lock_guard<std::mutex> guard(access_lock); rule = access_rule; }
+    return !rule || rule(peer, cookies);
+}
+
+// A header's value in a request's head: `name` in lower case, "\r\ncookie:". Empty without one.
+std::string header(const std::string& head, const std::string& name) {
+    const size_t at = lower(head).find(name);
+    if (at == std::string::npos) return {};
+    const size_t start = at + name.size();
+    std::string value = head.substr(start, head.find("\r\n", start) - start);
+    value.erase(0, value.find_first_not_of(" \t"));
+    value.erase(value.find_last_not_of(" \t") + 1);
+    return value;
+}
+
 void set_nonblocking(int fd) { fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK); }
 } // namespace
+
+void set_mirror_access(std::function<bool(uint32_t, const std::string&)> rule) {
+    std::lock_guard<std::mutex> guard(access_lock);
+    access_rule = std::move(rule);
+}
 
 struct MirrorStream::Worker {
     // Shared with the other threads.
@@ -136,6 +163,8 @@ struct MirrorStream::Worker {
     struct Client {
         int fd = -1;
         Kind kind = Kind::Reading;
+        uint32_t peer = 0;        // its IPv4 address, network order
+        std::string cookies;
         std::string request;
         std::string out;          // bytes still to send (a reply, a stream's head, a picture)
         size_t sent = 0;
@@ -150,7 +179,7 @@ struct MirrorStream::Worker {
     std::vector<uint32_t> picture;
     uint64_t made_serial = ~0ull, picture_number = 0;
     std::string jpeg_bytes, part;  // the newest picture: as a file, and as a stream's part
-    Clock::time_point last_made;
+    Clock::time_point last_made, next_access;
     std::vector<Client> clients;
     std::thread thread;
 
@@ -247,7 +276,9 @@ struct MirrorStream::Worker {
 
     void accept_all() {
         while (listener >= 0 && clients.size() < sockets_max) {
-            int fd = accept(listener, nullptr, nullptr);
+            sockaddr_in from {};
+            socklen_t from_size = sizeof from;
+            int fd = accept(listener, reinterpret_cast<sockaddr*>(&from), &from_size);
             if (fd < 0) return;
             set_nonblocking(fd);
             fcntl(fd, F_SETFD, FD_CLOEXEC);
@@ -257,6 +288,7 @@ struct MirrorStream::Worker {
 #endif
             Client c;
             c.fd = fd; c.since = Clock::now();
+            c.peer = from.sin_family == AF_INET ? from.sin_addr.s_addr : 0;
             clients.push_back(std::move(c));
         }
     }
@@ -272,17 +304,12 @@ struct MirrorStream::Worker {
         if (first == std::string::npos || second == std::string::npos) return finish(c, refuse(400, "Bad Request"));
         std::string method = line.substr(0, first), path = line.substr(first + 1, second - first - 1);
         if (auto query = path.find('?'); query != std::string::npos) path.resize(query);
-        std::string host;
-        std::string headers = lower(r.substr(line_end));
-        if (auto at = headers.find("\r\nhost:"); at != std::string::npos) {
-            size_t start = at + 7, end = headers.find("\r\n", start);
-            host = r.substr(line_end + start, end - start);
-            host.erase(0, host.find_first_not_of(" \t"));
-            host.erase(host.find_last_not_of(" \t") + 1);
-        }
+        const std::string headers = r.substr(line_end), host = header(headers, "\r\nhost:");
+        c.cookies = header(headers, "\r\ncookie:");
         const bool head = method == "HEAD";
         if (!host_allowed(host)) return finish(c, refuse(421, "Misdirected Request", head));
         if (method != "GET" && !head) return finish(c, refuse(405, "Method Not Allowed"));
+        if (!may_watch(c.peer, c.cookies)) return finish(c, refuse(403, "Forbidden", head));
         if (path == "/" || path == "/index.html") {
             c.kind = Kind::Page;
             return finish(c, reply(200, "OK", "text/html; charset=utf-8", page, head));
@@ -415,11 +442,14 @@ struct MirrorStream::Worker {
 
             // Each client in turn: what it sent, then whatever waits for it (a send that would block waits for POLLOUT).
             const auto now = Clock::now();
+            const bool ask_again = now >= next_access;
+            if (ask_again) next_access = now + access_time;
             for (size_t i = 0; i < clients.size(); ++i) {
                 Client& c = clients[i];
                 short events = first_client + i < waits.size() ? waits[first_client + i].revents : 0;
                 bool alive = true;
                 if (events & (POLLIN | POLLHUP | POLLERR)) alive = read_from(c);
+                if (alive && ask_again && c.kind == Kind::Stream && !may_watch(c.peer, c.cookies)) alive = false;
                 if (alive && c.kind == Kind::Reading && now - c.since > request_time) alive = false;
                 if (alive && c.kind == Kind::Still && c.out.empty() && now - c.since > still_time) finish(c, refuse(503, "Service Unavailable"));
                 if (alive && !c.out.empty()) alive = write_to(c);

@@ -126,6 +126,40 @@ int main() {
     assert(ask("POST / HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n").rfind("HTTP/1.1 405", 0) == 0);
     assert(get("/nothing").rfind("HTTP/1.1 404", 0) == 0);
 
+    // The app's rule of who may watch (set_mirror_access()): asked with who it is and its cookies, for every path; a
+    // stream already open ends within a second of the rule turning to no.
+    std::atomic<bool> open_to_all {false};
+    std::atomic<uint32_t> asked_by {0};
+    set_mirror_access([&](uint32_t peer, const std::string& cookies) {
+        asked_by.store(peer);
+        return open_to_all.load() || cookies.find("melodee=X1") != std::string::npos;
+    });
+    for (auto path : {"/", "/stream.mjpg", "/screen.jpg", "/nothing"}) assert(get(path).rfind("HTTP/1.1 403", 0) == 0);
+    assert(asked_by.load() == htonl(INADDR_LOOPBACK));
+    assert(ask("GET / HTTP/1.1\r\nHost: localhost\r\nCOOKIE: a=b; melodee=X1\r\n\r\n").rfind("HTTP/1.1 200", 0) == 0);
+    assert(ask("GET /screen.jpg HTTP/1.1\r\nHost: localhost\r\nCookie: melodee=X1\r\n\r\n").rfind("HTTP/1.1 200", 0) == 0);
+    assert(ask("GET /screen.jpg HTTP/1.1\r\nHost: localhost\r\nCookie: melodee=x1\r\n\r\n").rfind("HTTP/1.1 403", 0) == 0);
+    const auto ended = [](int fd) {
+        const auto start = std::chrono::steady_clock::now();
+        char bytes[65536];
+        while (recv(fd, bytes, sizeof bytes, 0) > 0) {}
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    };
+    assert(ended(viewer) < 2); // open since before the rule
+    close(viewer);
+    open_to_all.store(true);
+    int watching = connect_to();
+    send_text(watching, "GET /stream.mjpg HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    read_until(watching, "\xff\xd9\r\n");
+    open_to_all.store(false);
+    assert(ended(watching) < 2);
+    close(watching);
+    set_mirror_access({});
+    assert(get("/").rfind("HTTP/1.1 200", 0) == 0);
+    viewer = connect_to();
+    send_text(viewer, "GET /stream.mjpg HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    read_until(viewer, "\xff\xd9\r\n");
+
     // Another size goes on in the same stream.
     stream.set_mode({true, 640, 480, 60});
     change.store(true);

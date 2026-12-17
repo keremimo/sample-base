@@ -4,7 +4,9 @@
 #include "drivers/screen_mirror.h"
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <string>
 
 // Screen Mirror over the USB-C network, for a kernel that will not take the
 // webcam's module (firmware 1.4: LoadPin takes modules only from the root
@@ -24,7 +26,15 @@
 // the last one, never a queue; a change of size goes on in the same stream.
 // Its own thread does it all, at nice 10: the audio threads (real-time) never
 // wait for it, and the screen thread comes first. A Host other than an IP
-// address, localhost or a .local name is refused (DNS rebinding).
+// address, localhost or a .local name is refused (DNS rebinding), and so is
+// one the app's rule does not let watch (403).
+
+// Who may watch, for every stream of this process: asked with the IPv4
+// address that asks (network order) and its Cookie header, on the stream's
+// thread; asked again each second for a stream that is open, which ends once
+// it says no. Any thread. Unset: whoever reaches the port.
+void set_mirror_access(std::function<bool(uint32_t peer, const std::string& cookies)> rule);
+
 class MirrorStream {
 public:
     static constexpr uint16_t default_port = 8090;
