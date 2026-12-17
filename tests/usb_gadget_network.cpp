@@ -13,6 +13,9 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #x); std::exit(1); } } while (0)
 namespace fs = std::filesystem;
@@ -23,8 +26,7 @@ static std::string slurp(const fs::path& path) { std::ifstream in(path); std::st
 static void put(const fs::path& path, const std::string& text) { std::ofstream(path, std::ios::binary) << text; }
 
 extern "C" int mkdir(const char* path, mode_t) {
-    std::error_code ec;
-    if (!fs::create_directory(path, ec)) { errno = EEXIST; return -1; }
+    if (mkdirat(AT_FDCWD, path, 0755) != 0) return -1; // std::filesystem's own would come back here on Linux
     if (fs::path(path).filename().string().rfind("ncm.", 0) == 0) {
         for (auto name : {"dev_addr", "host_addr"}) put(fs::path(path) / name, "aa:aa:aa:aa:aa:aa\n"); // random ones
         put(fs::path(path) / "qmult", "5\n"); put(fs::path(path) / "max_segment_size", "1514\n");
@@ -43,9 +45,7 @@ extern "C" int rmdir(const char* path) {
     return 0;
 }
 extern "C" int symlink(const char* target, const char* path) {
-    std::error_code ec;
-    fs::create_symlink(target, path, ec);
-    if (ec) { errno = ec.value(); return -1; }
+    if (symlinkat(target, AT_FDCWD, path) != 0) return -1;
     made.push_back(fs::path(path).filename().string());
     return 0;
 }
