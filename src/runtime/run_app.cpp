@@ -39,7 +39,7 @@ void record_mirror(Session::Mirror& out, const ScreenMirrorStatus& status) {
     out.network.store(status.network); out.port.store(status.port); out.viewers.store(uint16_t(status.viewers));
 }
 
-void record_screen(ScreenStats& screen, const Display::Stats& stats, std::chrono::steady_clock::duration draw) {
+void record_screen(ScreenStats& screen, const DisplayStats& stats, std::chrono::steady_clock::duration draw) {
     screen.presented.store(stats.presented, std::memory_order_relaxed);
     screen.pushed.store(stats.pushed, std::memory_order_relaxed);
     screen.pixels.store(stats.pixels, std::memory_order_relaxed);
@@ -70,7 +70,7 @@ std::unique_ptr<AudioDevice> open_audio(const Options& options, AudioFormat want
 
 int run_app(App& app, const Options& options) {
     signal(SIGINT, signal_handler); signal(SIGTERM, signal_handler);
-    std::unique_ptr<Display> display;
+    std::unique_ptr<Screen> display;
     juce::Typeface::Ptr prompt_font;
     if (!options.headless) { prompt_font = load_typeface(); display = std::make_unique<Display>(); }
     // Before the gadget's rebind below, which makes networkd configure usb0 again.

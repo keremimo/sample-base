@@ -11,6 +11,7 @@
 #include <thread>
 #include <vector>
 #include <xf86drmMode.h>
+#include "drivers/screen.h"
 
 // The 320 x 240 SPI panel. The panel has no vsync the kernel can report (its
 // mode has no refresh rate and no tearing-effect line is wired), so the only
@@ -27,28 +28,20 @@
 // driver's debugfs node and each push turned to match (display_turn.h), with
 // the same result. Only where neither is there does a moving line go a column
 // at a time instead.
-class Display {
+class Display : public Screen {
 public:
-    static constexpr int width = 320, height = 240;
-    struct Stats {
-        uint64_t presented = 0; // Frames handed to present(), changed or not
-        uint64_t pushed = 0;    // Frames that changed and went to the panel
-        uint64_t pixels = 0;    // Pixels sent, 2 bytes each over SPI
-        uint64_t clips = 0;     // Rectangles sent, each its own flush
-        uint32_t last_push_us = 0, max_push_us = 0, full_push_us = 0; // full: the latest whole-screen push
-    };
     Display();
     ~Display();
     Display(const Display&) = delete;
     Display& operator=(const Display&) = delete;
     // The image present() takes: the panel's 320 x 240, the screen alone (drivers/display_canvas.h).
-    DisplayCanvas canvas() const { return {}; }
+    DisplayCanvas canvas() const override { return {}; }
     // Screen thread: queues `image` (ARGB, 320 x 240) for the panel. Blocks
     // only until the previous frame has gone out. Returns false, without
     // waiting, when `image` matches the last frame queued. Throws when a
     // push failed.
-    bool present(const juce::Image& image);
-    Stats stats() const;
+    bool present(const juce::Image& image) override;
+    DisplayStats stats() const override;
 private:
     int fd = -1;
     uint32_t handle = 0, framebuffer = 0, pitch = 0;

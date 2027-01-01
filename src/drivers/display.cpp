@@ -112,8 +112,8 @@ bool Display::present(const juce::Image& image) {
     return true;
 }
 
-Display::Stats Display::stats() const {
-    Stats s;
+DisplayStats Display::stats() const {
+    DisplayStats s;
     s.presented = presented.load(std::memory_order_relaxed); s.pushed = pushed.load(std::memory_order_relaxed);
     s.pixels = sent_pixels.load(std::memory_order_relaxed); s.clips = sent_clips.load(std::memory_order_relaxed);
     s.last_push_us = last_push_us.load(std::memory_order_relaxed); s.max_push_us = max_push_us.load(std::memory_order_relaxed);
