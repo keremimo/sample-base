@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (C) 2027 Markus Sunela -->
+<!-- A host window's icon (docs/APPS.md): the sixteen pads. tools/host_icon.py embeds it (src/runtime/host_icon.cpp). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <rect width="256" height="256" fill="#2a2a2a"/>
+  <rect x="24" y="24" width="43" height="43" rx="7" fill="#6a6a6a" stroke="#7a7a7a" stroke-width="2"/>
+  <rect x="79" y="24" width="43" height="43" rx="7" fill="#6a6a6a" stroke="#7a7a7a" stroke-width="2"/>
+  <rect x="134" y="24" width="43" height="43" rx="7" fill="#6a6a6a" stroke="#7a7a7a" stroke-width="2"/>
+  <rect x="189" y="24" width="43" height="43" rx="7" fill="#6a6a6a" stroke="#7a7a7a" stroke-width="2"/>
+  <rect x="24" y="79" width="43" height="43" rx="7" fill="#6a6a6a" stroke="#7a7a7a" stroke-width="2"/>
+  <rect x="79" y="79" width="43" height="43" rx="7" fill="#6a6a6a" stroke="#7a7a7a" stroke-width="2"/>
+  <rect x="134" y="79" width="43" height="43" rx="7" fill="#6a6a6a" stroke="#7a7a7a" stroke-width="2"/>
+  <rect x="189" y="79" width="43" height="43" rx="7" fill="#6a6a6a" stroke="#7a7a7a" stroke-width="2"/>
+  <rect x="24" y="134" width="43" height="43" rx="7" fill="#6a6a6a" stroke="#7a7a7a" stroke-width="2"/>
+  <rect x="79" y="134" width="43" height="43" rx="7" fill="#6a6a6a" stroke="#7a7a7a" stroke-width="2"/>
+  <rect x="134" y="134" width="43" height="43" rx="7" fill="#6a6a6a" stroke="#7a7a7a" stroke-width="2"/>
+  <rect x="189" y="134" width="43" height="43" rx="7" fill="#6a6a6a" stroke="#7a7a7a" stroke-width="2"/>
+  <rect x="24" y="189" width="43" height="43" rx="7" fill="#6a6a6a" stroke="#7a7a7a" stroke-width="2"/>
+  <rect x="79" y="189" width="43" height="43" rx="7" fill="#6a6a6a" stroke="#7a7a7a" stroke-width="2"/>
+  <rect x="134" y="189" width="43" height="43" rx="7" fill="#6a6a6a" stroke="#7a7a7a" stroke-width="2"/>
+  <rect x="189" y="189" width="43" height="43" rx="7" fill="#6a6a6a" stroke="#7a7a7a" stroke-width="2"/>
+</svg>

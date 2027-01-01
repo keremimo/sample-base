@@ -15,6 +15,7 @@
 #include <juce_graphics/juce_graphics.h>
 #include <chrono>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class ClockIo;
@@ -87,7 +88,7 @@ public:
 };
 
 // What an application on sample-base provides. run_app() owns the hardware,
-// starts four threads and calls these hooks; each says which thread calls it.
+// starts the app's threads and calls these hooks; each says which thread calls it.
 // Hooks on different threads run at the same time, so share state between
 // them only through atomics, lock-free queues or locks. render() must never
 // allocate, block, lock or touch files.
@@ -197,6 +198,14 @@ public:
     virtual std::string command_names() const { return {}; }
     // Any thread: extra `key=value` fields for the `status` line.
     virtual std::string status() const { return {}; }
+#ifdef HOST_BUILD
+    // A host build's window icon: PNG files' bytes, a size each (tools/host_icon.py writes them from an SVG).
+    // None: the base's, host_default_icons().
+    virtual std::vector<std::string_view> host_icons() const { return {}; }
+    // The window's thread: the host window was closed. True: the app leaves its own way (its exit page, then
+    // finished()) and the window stays until then. False: the runtime stops.
+    virtual bool window_closed() { return false; }
+#endif
 
     // MIDI thread: true when the app uses wheel Push itself. It must then
     // offer its own way back to the stock app (an exit page) and return true
@@ -216,3 +225,8 @@ protected:
 private:
     const Session* attached = nullptr;
 };
+
+#ifdef HOST_BUILD
+// The base's window icon (docs/images/host-icon.svg): the sixteen pads in greys.
+std::vector<std::string_view> host_default_icons();
+#endif

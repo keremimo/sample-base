@@ -8,7 +8,7 @@
 //               [--audio-input PCM|off] [--usb-input PCM|auto]
 //               [--usb-output PCM|auto|off] [--usb-stems on|off]
 //               [--runtime-dir DIR] [--seconds N]
-//               [--sd-card-root DIR]                            host build only
+//               [--screen gtk|qt] [--sd-card-root DIR]          host build only
 //   sample-base [--runtime-dir DIR] --ctl COMMAND...   send one control command
 //   sample-base [--runtime-dir DIR] --ctl-stream       commands from stdin
 //   sample-base --hardware
@@ -28,6 +28,7 @@ struct Options {
     // $XDG_RUNTIME_DIR/sample-base, or /tmp/sample-base-<uid> without it.
     std::string runtime = "/run/sample-base";
     bool headless = false, surface_required = true;
+    std::string screen = "drm"; // The panel; on a host build a gtk or qt window (options.cpp picks one built in)
     std::string sd_card_root; // A host build's stand-in for the SD card, for the app to use
     unsigned seconds = 0; // Return to stock after this long; 0 runs until stopped.
 

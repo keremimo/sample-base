@@ -24,13 +24,25 @@ CPPFLAGS := -Isrc -I$(BASE_SRC) -I$(JUCE) $(shell pkg-config --cflags freetype2 
 CXXFLAGS := -std=c++17 -O2 -pthread -MMD -MP
 CFLAGS := -O2 -MMD -MP
 LDLIBS := $(shell pkg-config --libs freetype2 fontconfig alsa libdrm libsystemd) -ldl -pthread -lrt
-# HOST_BUILD=1 (build-host.sh): a desktop host's binary.
+# HOST_BUILD=1 (build-host.sh): a desktop host's binary, with a window for
+# the screen in GTK 3 and Qt 6 where found (HOST_SCREEN_GTK=0 or
+# HOST_SCREEN_QT=0 leaves one out). The MPC build has neither.
 HOST_BUILD ?= 0
 ifeq ($(HOST_BUILD),1)
 ifeq ($(abspath $(OBJDIR)),$(abspath build/obj))
 $(error A host build needs an OBJDIR of its own)
 endif
+HOST_SCREEN_GTK ?= $(shell pkg-config --exists gtk+-3.0 && echo 1)
+HOST_SCREEN_QT ?= $(shell pkg-config --exists Qt6Widgets && echo 1)
 CPPFLAGS += -DHOST_BUILD
+ifeq ($(HOST_SCREEN_GTK),1)
+CPPFLAGS += -DHOST_GUI -DHOST_SCREEN_GTK $(shell pkg-config --cflags gtk+-3.0)
+LDLIBS += $(shell pkg-config --libs gtk+-3.0)
+endif
+ifeq ($(HOST_SCREEN_QT),1)
+CPPFLAGS += -DHOST_GUI -DHOST_SCREEN_QT $(shell pkg-config --cflags Qt6Widgets) -fPIC
+LDLIBS += $(shell pkg-config --libs Qt6Widgets)
+endif
 endif
 MODULE_CPP := $(wildcard $(JUCE)/juce_core/*.cpp $(JUCE)/juce_events/*.cpp $(JUCE)/juce_graphics/*.cpp $(JUCE)/juce_audio_basics/*.cpp)
 MODULE_C := $(wildcard $(JUCE)/juce_core/*.c $(JUCE)/juce_graphics/*.c)
@@ -38,14 +50,23 @@ BASE_SOURCES := $(foreach layer,$(BASE_LAYERS),$(wildcard $(BASE_SRC)/$(layer)/*
 # Objects mirror the tree: JUCE in $(OBJDIR)/, the base in $(OBJDIR)/base/,
 # the app in $(OBJDIR)/.
 APP_ONLY := $(filter-out $(BASE_SOURCES),$(APP_SOURCES))
-OBJECTS := $(addprefix $(OBJDIR)/,$(notdir $(MODULE_CPP:.cpp=.o) $(MODULE_C:.c=.o))) \
-    $(patsubst $(BASE_SRC)/%.cpp,$(OBJDIR)/base/%.o,$(BASE_SOURCES)) \
-    $(patsubst src/%.cpp,$(OBJDIR)/%.o,$(APP_ONLY))
+OWN_OBJECTS := $(patsubst $(BASE_SRC)/%.cpp,$(OBJDIR)/base/%.o,$(BASE_SOURCES)) $(patsubst src/%.cpp,$(OBJDIR)/%.o,$(APP_ONLY))
+OBJECTS := $(addprefix $(OBJDIR)/,$(notdir $(MODULE_CPP:.cpp=.o) $(MODULE_C:.c=.o))) $(OWN_OBJECTS)
 
 all: $(TARGET)
 $(TARGET): $(OBJECTS)
 	@mkdir -p $(@D)
 	$(CXX) $(OBJECTS) $(LDLIBS) -o $@
+ifeq ($(HOST_BUILD),1)
+# The windows built in, as a stamp: another choice rebuilds OWN_OBJECTS.
+$(OWN_OBJECTS): $(OBJDIR)/host.stamp
+$(OBJDIR)/host.stamp: FORCE
+	@mkdir -p $(@D)
+	@printf '%s\n' 'gtk=$(HOST_SCREEN_GTK) qt=$(HOST_SCREEN_QT)' > $@.new
+	@if cmp -s $@.new $@; then rm $@.new; else mv $@.new $@; fi
+.PHONY: FORCE
+FORCE:
+endif
 $(OBJDIR)/base/%.o: $(BASE_SRC)/%.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -Wall -Wextra -Werror -c $< -o $@

@@ -50,7 +50,8 @@ class RuntimeTests(unittest.TestCase):
 
     def test_host_and_mpc_option_defaults(self):
         with tempfile.TemporaryDirectory() as temp:
-            for name, extra in (("mpc", ()), ("host", ("-DHOST_BUILD",))):
+            for name, extra in (("mpc", ()), ("host", ("-DHOST_BUILD", "-DHOST_SCREEN_GTK", "-DHOST_SCREEN_QT")),
+                                ("host-headless", ("-DHOST_BUILD",))):
                 binary = Path(temp) / ("options-" + name)
                 compile_fixture(binary, "tests/options.cpp", "src/runtime/options.cpp", extra=extra)
                 subprocess.run([str(binary)], check=True, timeout=5)

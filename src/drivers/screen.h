@@ -5,17 +5,19 @@
 #include <cstdint>
 #include "drivers/display_canvas.h"
 
-// A screen's frame counters: on the panel what went over SPI.
+// A screen's frame counters: on the panel what went over SPI, in a host
+// build's window the changed frames queued for a repaint.
 struct DisplayStats {
     uint64_t presented = 0; // Frames handed to present(), changed or not
-    uint64_t pushed = 0;    // Frames that changed and went to the panel
-    uint64_t pixels = 0;    // Pixels sent, 2 bytes each over SPI
-    uint64_t clips = 0;     // Rectangles sent, each its own flush
-    // Panel push times. full: the latest whole-screen push.
+    uint64_t pushed = 0;    // Changed frames sent or queued, not coalesced ones
+    uint64_t pixels = 0;    // Pixels in those frames
+    uint64_t clips = 0;     // Panel rectangles sent, each its own flush; 0 on a host
+    // Panel push times; hosts leave these zero. full: the latest whole-screen push.
     uint32_t last_push_us = 0, max_push_us = 0, full_push_us = 0;
 };
 
-// What shows the app's frames: the panel (Display).
+// What shows the app's frames: the panel (Display), or in a host build a
+// window (drivers/display_host.h).
 class Screen {
 public:
     static constexpr int width = 320, height = 240;

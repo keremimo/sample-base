@@ -137,10 +137,21 @@ void Controller::run_midi(Session& session) {
         // is not shown as the last control the player touched.
         auto syncing_until = Clock::time_point::min();
         auto request_positions = [&] {
+#ifdef HOST_GUI
+            if (host_screen) { // the window answers at once
+                for (const MidiEvent& event : host_screen->positions()) synthetic_surface_event(session, event, monotonic_ns(), true);
+                return;
+            }
+#endif
             if (midi.send_surface(surface_position_packet()))
                 syncing_until = Clock::now() + std::chrono::milliseconds(300);
         };
-        auto send_surface = [&](const MidiPacket& packet) { return midi.send_surface(packet); };
+        auto send_surface = [&](const MidiPacket& packet) {
+#ifdef HOST_GUI
+            if (host_screen) { host_screen->surface_packet(packet); return true; }
+#endif
+            return midi.send_surface(packet);
+        };
         request_positions();
         auto lights_due = Clock::now(); // the app's lights, every 5 ms
         session.midi_wake.store(midi.wake_handle());
@@ -148,6 +159,20 @@ void Controller::run_midi(Session& session) {
             midi.read([&](const MidiPortInfo& port, const MidiPacket& packet) {
                 midi_packet(session, port, packet, Clock::now() < syncing_until);
             });
+#ifdef HOST_GUI
+            SurfaceRequest injected;
+            unsigned taken = 0;
+            for (; taken < 256 && surface_requests.pop(injected); ++taken)
+                synthetic_surface_event(session, injected.event, injected.timestamp_ns);
+            for (unsigned word = 0; taken < 256 && word < surface_releases.size(); ++word) { // after the queue is empty
+                if (!surface_releases[word].load(std::memory_order_relaxed)) continue;
+                for (uint64_t bits = surface_releases[word].exchange(0); bits; bits &= bits - 1) {
+                    const unsigned note = word * 64 + unsigned(__builtin_ctzll(bits));
+                    const uint8_t off = note < 128 ? uint8_t(0x80 | surface_control_channel) : uint8_t(0x89);
+                    synthetic_surface_event(session, {off, uint8_t(note % 128), 0}, monotonic_ns());
+                }
+            }
+#endif
             midi.read_gamepad([&](const GamepadEvent& event) { ++session.hardware_events; gamepad_event(session, event); });
             GamepadEvent asked; // the `gamepad` command's, as if by hand
             for (unsigned n = 0; n < 32 && gamepad_requests.pop(asked); ++n) {
@@ -254,6 +279,33 @@ void Controller::midi_packet(Session& session, const MidiPortInfo& port, const M
     if (packet.size == 1 && packet.bytes[0] == 0xf8) ++session.clocks;
     app.midi(port, packet);
 }
+
+#ifdef HOST_GUI
+// A full queue drops a note-on or a control; a note-off waits in surface_releases. While one waits, what comes
+// after it is dropped or waits there too, so nothing overtakes it.
+void Controller::inject_surface(Session& session, const MidiEvent& event) {
+    const bool waiting = std::any_of(surface_releases.begin(), surface_releases.end(),
+                                     [](const auto& word) { return word.load() != 0; });
+    if (waiting || !surface_requests.push(SurfaceRequest {event, monotonic_ns()})) {
+        const unsigned kind = event.status & 0xf0, channel = event.status & 0x0f;
+        const bool off = kind == 0x80 || (kind == 0x90 && event.value == 0);
+        if (off && (channel == surface_control_channel || channel == 9)) {
+            const unsigned note = (channel == 9 ? 128 : 0) + (event.key & 0x7f);
+            surface_releases[note / 64].fetch_or(uint64_t(1) << (note % 64));
+        }
+    }
+    session.wake_midi();
+}
+
+// MIDI thread: the window's input, recorded and handled as the panel's.
+void Controller::synthetic_surface_event(Session& session, const MidiEvent& event, uint64_t timestamp_ns, bool syncing) {
+    MidiPacket packet {};
+    packet.timestamp_ns = timestamp_ns;
+    packet.bytes[0] = event.status; packet.bytes[1] = event.key; packet.bytes[2] = event.value; packet.size = 3;
+    surface_events.push(packet); ++session.synthetic_events;
+    surface_event(session, event, syncing, timestamp_ns);
+}
+#endif
 
 // MIDI thread. What the runtime does with every surface message before the
 // app sees it: wheel Push returns to the stock app (unless push-exit is off),
