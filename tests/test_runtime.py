@@ -73,6 +73,22 @@ class RuntimeTests(unittest.TestCase):
                             extra=("-lasound", *("-Wl,--wrap=" + name for name in symbols)))
             subprocess.run([str(binary)], check=True, timeout=5)
 
+    def test_midi_sequencer_ports_persist_and_disconnect(self):
+        with tempfile.TemporaryDirectory() as temp:
+            binary = Path(temp) / "midi-seq"
+            symbols = ("snd_card_next", "snd_seq_open", "snd_seq_close", "snd_seq_client_id", "snd_seq_set_client_name",
+                       "snd_seq_client_info_sizeof", "snd_seq_client_info_set_client", "snd_seq_client_info_get_client",
+                       "snd_seq_client_info_get_name", "snd_seq_port_info_sizeof", "snd_seq_port_info_set_client",
+                       "snd_seq_port_info_set_port", "snd_seq_port_info_get_port", "snd_seq_port_info_set_name",
+                       "snd_seq_port_info_get_name", "snd_seq_port_info_set_capability", "snd_seq_port_info_get_capability",
+                       "snd_seq_port_info_set_type", "snd_seq_port_info_get_type", "snd_seq_query_next_client",
+                       "snd_seq_query_next_port", "snd_seq_create_port", "snd_seq_connect_from", "snd_seq_connect_to",
+                       "snd_seq_disconnect_from", "snd_seq_disconnect_to", "snd_seq_event_input", "snd_seq_event_input_pending",
+                       "snd_seq_free_event", "snd_seq_event_output_direct", "snd_seq_poll_descriptors")
+            compile_fixture(binary, "tests/hardware_midi_seq.cpp", "src/drivers/hardware_midi.cpp", "src/drivers/platform.cpp",
+                            extra=("-DHOST_BUILD", "-lasound", *("-Wl,--wrap=" + name for name in symbols)))
+            subprocess.run([str(binary)], check=True, timeout=10)
+
     def test_partial_audio_io_and_xrun_recovery(self):
         with tempfile.TemporaryDirectory() as temp:
             binary = Path(temp) / "audio"

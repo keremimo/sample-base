@@ -171,8 +171,10 @@ A host build runs an app on a desktop Linux computer, headless:
 - `--sd-card-root DIR` stands in for the SD card (`Options::sd_card_root`,
   for the app to use).
 - Audio goes to the host's ALSA default; audio input stays off unless
-  `--audio-input PCM` names one. USB-C audio, Screen Mirror, the usb0
-  network, the mixer and the jack detect stay off.
+  `--audio-input PCM` names one. MIDI comes and goes through rawmidi ports
+  and the ALSA sequencer's (`seq:client:port` in `--hardware`). USB-C
+  audio, Screen Mirror, the usb0 network, the mixer and the jack detect
+  stay off.
 - The runtime directory is `$XDG_RUNTIME_DIR/sample-base`, else
   `/tmp/sample-base-<uid>`; one app runs in it at a time.
 

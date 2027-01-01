@@ -16,6 +16,7 @@
 struct MidiPortInfo {
     std::string address, card, name, driver;
     bool input = false, output = false, surface = false;
+    bool host = false; // a host build's port: no 1/8" jacks or USB-C gadget to tell apart
 };
 
 // The open ports and output losses, as the `midi` command reports them.
@@ -76,9 +77,22 @@ public:
 private:
     unsigned changes = 0;
     void list_open();
+    static std::vector<MidiPortInfo> enumerate_ports(snd_seq_t* seq);
     std::vector<MidiPortInfo> open;
     struct Port;
     std::vector<std::unique_ptr<Port>> ports;
     unsigned send_drops = 0, input_errors = 0;
     int wake_fd = -1; // an eventfd: wait() watches it, wake_handle() lends it
+    snd_seq_t* seq = nullptr; // a host build's ALSA sequencer client, and its port
+    int seq_port = -1;
+    snd_midi_event_t* seq_coder = nullptr; // MIDI bytes to and from its events
+    bool seq_tried = false;                // opened once, or failed with alsa-lib's message
+    bool open_seq();
+    void setup_seq_port(Port& port);
 };
+
+#ifdef HOST_BUILD
+// One MIDI message as an ALSA sequencer event, encoded by `coder`; SysEx and its pieces as they are. False for
+// anything else: a message cut short, or more than one.
+bool seq_midi_event(snd_midi_event_t* coder, const uint8_t* bytes, unsigned size, snd_seq_event_t* event);
+#endif
