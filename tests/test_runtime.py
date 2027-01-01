@@ -48,6 +48,19 @@ class RuntimeTests(unittest.TestCase):
                             extra=("-lasound", *("-Wl,--wrap=" + name for name in symbols)))
             subprocess.run([str(binary)], check=True, timeout=10)
 
+    def test_host_and_mpc_option_defaults(self):
+        with tempfile.TemporaryDirectory() as temp:
+            for name, extra in (("mpc", ()), ("host", ("-DHOST_BUILD",))):
+                binary = Path(temp) / ("options-" + name)
+                compile_fixture(binary, "tests/options.cpp", "src/runtime/options.cpp", extra=extra)
+                subprocess.run([str(binary)], check=True, timeout=5)
+
+    def test_host_runtime_dir_is_private_and_held_by_one_app(self):
+        with tempfile.TemporaryDirectory() as temp:
+            binary = Path(temp) / "control"
+            compile_fixture(binary, "tests/control_socket.cpp", "src/runtime/control_socket.cpp", extra=("-DHOST_BUILD",))
+            subprocess.run([str(binary), temp], check=True, timeout=5)
+
     def test_midi_hotplug_partial_output_and_disconnect_panic(self):
         with tempfile.TemporaryDirectory() as temp:
             binary = Path(temp) / "midi-ports"

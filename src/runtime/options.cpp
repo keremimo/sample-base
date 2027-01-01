@@ -2,10 +2,22 @@
 // Copyright (C) 2026 Kerem Kilic (Ellic Studio)
 #include "runtime/options.h"
 #include "runtime/util.h"
+#include <unistd.h>
+#include <cstdlib>
 
 Options parse_options(int argc, char** argv, const std::string& default_app) {
     Options options;
     options.app = default_app;
+#ifdef HOST_BUILD
+    options.audio_output = "default"; // the host's ALSA default
+    options.audio_input = "off";       // no microphone unless given
+    const char* xdg = std::getenv("XDG_RUNTIME_DIR");
+    options.runtime = xdg && *xdg ? std::string(xdg) + "/sample-base" : "/tmp/sample-base-" + std::to_string(getuid());
+    options.usb_output = "off";
+    options.usb_stems = false;
+    options.surface_required = false;
+    options.headless = true; // no panel
+#endif
     using Mode = Options::Mode;
     for (int i = 1; i < argc; ++i) {
         std::string option = argv[i];
@@ -21,6 +33,9 @@ Options parse_options(int argc, char** argv, const std::string& default_app) {
             require(i + 1 < argc, "Missing option value");
             std::string value = argv[++i];
             if (option == "--app") options.app = value;
+#ifdef HOST_BUILD
+            else if (option == "--sd-card-root") options.sd_card_root = value;
+#endif
             else if (option == "--audio-output") options.audio_output = value;
             else if (option == "--audio-input") options.audio_input = value;
             else if (option == "--usb-input") options.usb_input = value;

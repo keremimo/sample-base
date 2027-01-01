@@ -8,13 +8,22 @@ juce::String default_font_path() {
     // Beside the binary first: a device without the font in its system (the TrimUI Brick Pro) ships its own.
     const auto beside = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getSiblingFile("LiberationSans-Regular.ttf");
     if (beside.existsAsFile()) return beside.getFullPathName();
-    const juce::String device = "/usr/share/fonts/ttf/LiberationSans-Regular.ttf";
-    return juce::File(device).existsAsFile() ? device : "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf";
+    const juce::String mpc = "/usr/share/fonts/ttf/LiberationSans-Regular.ttf";
+    const juce::String debian = "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf";
+    if (juce::File(mpc).existsAsFile()) return mpc;
+#ifdef HOST_BUILD
+    for (const char* folder : {"/usr/share/fonts", "/usr/local/share/fonts"}) { // a desktop distribution's fonts
+        juce::Array<juce::File> found;
+        juce::File(folder).findChildFiles(found, juce::File::findFiles, true, "LiberationSans-Regular.ttf");
+        if (!found.isEmpty()) return found[0].getFullPathName();
+    }
+#endif
+    return debian;
 }
 
 juce::Typeface::Ptr load_typeface(const juce::String& path) {
     juce::MemoryBlock data;
-    if (!juce::File(path).loadFileAsData(data)) throw std::runtime_error("Cannot read screen font");
+    if (!juce::File(path).loadFileAsData(data)) throw std::runtime_error("Cannot read screen font " + path.toStdString());
     auto typeface = juce::Typeface::createSystemTypefaceFor(data.getData(), data.getSize());
     if (!typeface) throw std::runtime_error("Cannot load screen font");
     return typeface;

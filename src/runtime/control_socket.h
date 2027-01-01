@@ -10,7 +10,7 @@
 // starts with "OK" or "ERR". The commands are in Controller::command().
 
 // The app's end. Creates the runtime directory if needed and refuses one
-// that other users can reach.
+// that other users can reach. A host build also takes lock_runtime().
 class ControlServer {
 public:
     explicit ControlServer(const std::string& runtime);
@@ -23,6 +23,14 @@ private:
     std::string path;
     int fd = -1;
 };
+
+#ifdef HOST_BUILD
+// A host build's one app per runtime directory: a lock on `<runtime>/lock`,
+// held until the process ends. Throws when another process holds it. Call it
+// before the app's threads, for one directory; a second call does nothing,
+// and throws for another directory.
+void lock_runtime(const std::string& runtime);
+#endif
 
 // A tool's end, bound to its own socket in the same runtime directory.
 class ControlClient {

@@ -70,13 +70,18 @@ std::unique_ptr<AudioDevice> open_audio(const Options& options, AudioFormat want
 
 int run_app(App& app, const Options& options) {
     signal(SIGINT, signal_handler); signal(SIGTERM, signal_handler);
+#ifdef HOST_BUILD
+    signal(SIGHUP, signal_handler); // the terminal closed
+#endif
     std::unique_ptr<Screen> display;
     juce::Typeface::Ptr prompt_font;
     if (!options.headless) { prompt_font = load_typeface(); display = std::make_unique<Display>(); }
+#ifndef HOST_BUILD
     // Before the gadget's rebind below, which makes networkd configure usb0 again.
     std::string network_error, network = keep_usb_network(network_error);
     if (!network.empty() || !network_error.empty())
         std::cout << "USB network: " << (network_error.empty() ? network : network_error) << std::endl;
+#endif
     // Before anything opens audio or MIDI: the gadget's rebind replaces its cards.
     if (options.usb_output == "auto" && options.usb_stems)
         std::cout << "USB-C audio: " << describe(widen_uac2_playback(UsbAudioOutput::channels)) << std::endl;
@@ -89,7 +94,9 @@ int run_app(App& app, const Options& options) {
     // start (its own thread does the work).
     ScreenMirrorMode mirror_mode = app.screen_mirror();
     std::unique_ptr<ScreenMirror> mirror;
+#ifndef HOST_BUILD // the MPC's USB-C webcam or stream
     if (display) mirror = std::make_unique<ScreenMirror>(mirror_mode);
+#endif
     auto audio = open_audio(options, requested, speaker_hold);
     usb_output.set_device_rate(audio->format().rate);
     Controller controller(app, options.surface_required, usb_output, options.usb_output == "auto", &speaker_hold);

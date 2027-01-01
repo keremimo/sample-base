@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Kerem Kilic (Ellic Studio)
 #pragma once
+#include "drivers/mixer.h"
 #include <alsa/asoundlib.h>
 #include <array>
 #include <cstdint>
@@ -40,7 +41,7 @@ struct JackEvent {
 class JackDetect {
 public:
     using Report = std::function<void(const JackEvent&)>;
-    explicit JackDetect(std::string card = "hw:I2S");
+    explicit JackDetect(std::string card = i2s_card);
     ~JackDetect();
     JackDetect(const JackDetect&) = delete;
     JackDetect& operator=(const JackDetect&) = delete;

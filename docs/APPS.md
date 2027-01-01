@@ -159,6 +159,23 @@ itself. The system demo (`src/demos/system/`) reads all of these.
   events, in `session()` for every thread, `jack()` on each change and the
   `jacks` command. Nothing is rerouted unless the app does it.
 
+## Running on a desktop host
+
+A host build runs an app on a desktop Linux computer, headless:
+`./build-host.sh` builds `build-host/sample-base`. Then:
+
+```sh
+./build-host/sample-base --sd-card-root /path/to/card
+```
+
+- `--sd-card-root DIR` stands in for the SD card (`Options::sd_card_root`,
+  for the app to use).
+- Audio goes to the host's ALSA default; audio input stays off unless
+  `--audio-input PCM` names one. USB-C audio, Screen Mirror, the usb0
+  network, the mixer and the jack detect stay off.
+- The runtime directory is `$XDG_RUNTIME_DIR/sample-base`, else
+  `/tmp/sample-base-<uid>`; one app runs in it at a time.
+
 ## Updates from the card
 
 An app can install its own updates: the user copies the new release zip,

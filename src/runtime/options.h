@@ -8,6 +8,7 @@
 //               [--audio-input PCM|off] [--usb-input PCM|auto]
 //               [--usb-output PCM|auto|off] [--usb-stems on|off]
 //               [--runtime-dir DIR] [--seconds N]
+//               [--sd-card-root DIR]                            host build only
 //   sample-base [--runtime-dir DIR] --ctl COMMAND...   send one control command
 //   sample-base [--runtime-dir DIR] --ctl-stream       commands from stdin
 //   sample-base --hardware
@@ -23,8 +24,11 @@ struct Options {
     std::string audio_output = "hw:I2S,0", audio_input = "hw:I2S,0", usb_input = "auto";
     std::string usb_output = "auto"; // What the computer records over USB-C; "off" opens nothing.
     bool usb_stems = true; // Widen the USB-C gadget to the main mix plus 16 stems (drivers/usb_gadget.h)
-    std::string runtime = "/run/sample-base"; // Also where --ctl finds the app.
+    // --runtime-dir DIR, also where --ctl finds the app: /run/sample-base on the MPC; on a host build
+    // $XDG_RUNTIME_DIR/sample-base, or /tmp/sample-base-<uid> without it.
+    std::string runtime = "/run/sample-base";
     bool headless = false, surface_required = true;
+    std::string sd_card_root; // A host build's stand-in for the SD card, for the app to use
     unsigned seconds = 0; // Return to stock after this long; 0 runs until stopped.
 
     std::string command; // --ctl

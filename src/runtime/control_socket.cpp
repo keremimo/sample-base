@@ -2,8 +2,10 @@
 // Copyright (C) 2026 Kerem Kilic (Ellic Studio)
 #include "runtime/control_socket.h"
 #include "runtime/util.h"
+#include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>
 #include <algorithm>
@@ -16,14 +18,38 @@ namespace {
 constexpr size_t request_limit = 4096; // Longer requests get "ERR command too long".
 constexpr size_t reply_limit = 32768;  // Longer replies become "ERR response too large".
 const char* const socket_name = "/control.sock";
+
+void make_private(const std::string& runtime) {
+    std::filesystem::create_directories(runtime);
+    struct stat directory {};
+    require(lstat(runtime.c_str(), &directory) == 0 && S_ISDIR(directory.st_mode) && directory.st_uid == geteuid() &&
+                (directory.st_mode & 077) == 0,
+            "Runtime directory must be private, owned by this user and not a link");
+}
 } // namespace
+
+#ifdef HOST_BUILD
+void lock_runtime(const std::string& runtime) {
+    static std::string held;
+    if (held == runtime) return;
+    require(held.empty(), "The runtime directory is " + held + " already");
+    make_private(runtime);
+    const int fd = open((runtime + "/lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    require(fd >= 0, "Open the runtime directory's lock");
+    if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+        close(fd);
+        throw std::runtime_error("Another instance runs in " + runtime + "; give another --runtime-dir");
+    }
+    held = runtime; // fd stays open: the lock lasts as long as the process
+}
+#endif
 
 ControlServer::ControlServer(const std::string& runtime) : path(runtime + socket_name) {
     require(path.size() < sizeof(sockaddr_un::sun_path), "Runtime path is too long");
-    std::filesystem::create_directories(runtime);
-    struct stat directory {};
-    require(stat(runtime.c_str(), &directory) == 0 && directory.st_uid == geteuid() && (directory.st_mode & 077) == 0,
-            "Runtime directory must be private and owned by this user");
+    make_private(runtime);
+#ifdef HOST_BUILD
+    lock_runtime(runtime);
+#endif
     fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
     require(fd >= 0, "Create control socket");
     sockaddr_un address {}; address.sun_family = AF_UNIX;

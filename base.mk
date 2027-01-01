@@ -13,6 +13,8 @@
 # JUCE comes from build/deps/JUCE, which tools/dependencies.py fetches.
 BASE_SRC ?= src
 TARGET ?= build/sample-base
+# The objects' home; a host build has its own (build-host.sh).
+OBJDIR ?= build/obj
 CXX ?= g++
 JUCE := build/deps/JUCE/modules
 BASE_LAYERS := surface dsp drivers runtime
@@ -22,33 +24,42 @@ CPPFLAGS := -Isrc -I$(BASE_SRC) -I$(JUCE) $(shell pkg-config --cflags freetype2 
 CXXFLAGS := -std=c++17 -O2 -pthread -MMD -MP
 CFLAGS := -O2 -MMD -MP
 LDLIBS := $(shell pkg-config --libs freetype2 fontconfig alsa libdrm libsystemd) -ldl -pthread -lrt
+# HOST_BUILD=1 (build-host.sh): a desktop host's binary.
+HOST_BUILD ?= 0
+ifeq ($(HOST_BUILD),1)
+ifeq ($(abspath $(OBJDIR)),$(abspath build/obj))
+$(error A host build needs an OBJDIR of its own)
+endif
+CPPFLAGS += -DHOST_BUILD
+endif
 MODULE_CPP := $(wildcard $(JUCE)/juce_core/*.cpp $(JUCE)/juce_events/*.cpp $(JUCE)/juce_graphics/*.cpp $(JUCE)/juce_audio_basics/*.cpp)
 MODULE_C := $(wildcard $(JUCE)/juce_core/*.c $(JUCE)/juce_graphics/*.c)
 BASE_SOURCES := $(foreach layer,$(BASE_LAYERS),$(wildcard $(BASE_SRC)/$(layer)/*.cpp $(BASE_SRC)/$(layer)/*/*.cpp))
-# Objects mirror the tree: JUCE in build/obj/, the base in build/obj/base/,
-# the app in build/obj/.
+# Objects mirror the tree: JUCE in $(OBJDIR)/, the base in $(OBJDIR)/base/,
+# the app in $(OBJDIR)/.
 APP_ONLY := $(filter-out $(BASE_SOURCES),$(APP_SOURCES))
-OBJECTS := $(addprefix build/obj/,$(notdir $(MODULE_CPP:.cpp=.o) $(MODULE_C:.c=.o))) \
-    $(patsubst $(BASE_SRC)/%.cpp,build/obj/base/%.o,$(BASE_SOURCES)) \
-    $(patsubst src/%.cpp,build/obj/%.o,$(APP_ONLY))
+OBJECTS := $(addprefix $(OBJDIR)/,$(notdir $(MODULE_CPP:.cpp=.o) $(MODULE_C:.c=.o))) \
+    $(patsubst $(BASE_SRC)/%.cpp,$(OBJDIR)/base/%.o,$(BASE_SOURCES)) \
+    $(patsubst src/%.cpp,$(OBJDIR)/%.o,$(APP_ONLY))
 
 all: $(TARGET)
 $(TARGET): $(OBJECTS)
+	@mkdir -p $(@D)
 	$(CXX) $(OBJECTS) $(LDLIBS) -o $@
-build/obj/base/%.o: $(BASE_SRC)/%.cpp
+$(OBJDIR)/base/%.o: $(BASE_SRC)/%.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -Wall -Wextra -Werror -c $< -o $@
-build/obj/%.o: src/%.cpp
+$(OBJDIR)/%.o: src/%.cpp
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -Wall -Wextra -Werror -c $< -o $@
 define module_rule
-build/obj/$(notdir $(1:.cpp=.o)): $(1)
+$(OBJDIR)/$(notdir $(1:.cpp=.o)): $(1)
 	@mkdir -p $$(@D)
 	$$(CXX) $$(CPPFLAGS) $$(CXXFLAGS) -c $$< -o $$@
 endef
 $(foreach m,$(MODULE_CPP),$(eval $(call module_rule,$(m))))
 define c_module_rule
-build/obj/$(notdir $(1:.c=.o)): $(1)
+$(OBJDIR)/$(notdir $(1:.c=.o)): $(1)
 	@mkdir -p $$(@D)
 	$$(CC) $$(CPPFLAGS) $$(CFLAGS) -c $$< -o $$@
 endef
@@ -60,13 +71,14 @@ $(foreach m,$(MODULE_C),$(eval $(call c_module_rule,$(m))))
 # running kernel keeps the panel on the stock driver.
 PANEL_MODULE ?= $(BASE_SRC)/../kernel/panel/sample_base_panel.ko
 PANEL_MODULE_6_18 ?= $(BASE_SRC)/../kernel/panel/sample_base_panel-6.18.ko
-PANEL_FILES := $(wildcard $(PANEL_MODULE) $(PANEL_MODULE_6_18))
+# A host build embeds none of the kernel modules, here and below.
+PANEL_FILES := $(if $(filter 1,$(HOST_BUILD)),,$(wildcard $(PANEL_MODULE) $(PANEL_MODULE_6_18)))
 PANEL_DEFINES := $(if $(wildcard $(PANEL_MODULE)),-DPANEL_MODULE='"$(PANEL_MODULE)"') \
 	$(if $(wildcard $(PANEL_MODULE_6_18)),-DPANEL_MODULE_6_18='"$(PANEL_MODULE_6_18)"')
 ifneq ($(PANEL_FILES),)
-OBJECTS += build/obj/base/drivers/panel_module.o
-$(TARGET): build/obj/base/drivers/panel_module.o
-build/obj/base/drivers/panel_module.o: $(BASE_SRC)/drivers/panel_module.S $(PANEL_FILES)
+OBJECTS += $(OBJDIR)/base/drivers/panel_module.o
+$(TARGET): $(OBJDIR)/base/drivers/panel_module.o
+$(OBJDIR)/base/drivers/panel_module.o: $(BASE_SRC)/drivers/panel_module.S $(PANEL_FILES)
 	@mkdir -p $(@D)
 	$(CC) -c $(PANEL_DEFINES) $< -o $@
 endif
@@ -80,13 +92,13 @@ UVC_MODULE_6_18 ?= $(BASE_SRC)/../kernel/uvc-6.18/sample_base_uvc-6.18.ko
 VEPU_MODULE_6_18 ?= $(BASE_SRC)/../kernel/vepu/sample_base_vepu-6.18.ko
 MIRROR_6_12 := $(and $(wildcard $(UVC_MODULE)),$(wildcard $(VEPU_MODULE)))
 MIRROR_6_18 := $(and $(wildcard $(UVC_MODULE_6_18)),$(wildcard $(VEPU_MODULE_6_18)))
-MIRROR_FILES := $(if $(MIRROR_6_12),$(UVC_MODULE) $(VEPU_MODULE)) $(if $(MIRROR_6_18),$(UVC_MODULE_6_18) $(VEPU_MODULE_6_18))
+MIRROR_FILES := $(if $(filter 1,$(HOST_BUILD)),,$(if $(MIRROR_6_12),$(UVC_MODULE) $(VEPU_MODULE)) $(if $(MIRROR_6_18),$(UVC_MODULE_6_18) $(VEPU_MODULE_6_18)))
 MIRROR_DEFINES := $(if $(MIRROR_6_12),-DUVC_MODULE='"$(UVC_MODULE)"' -DVEPU_MODULE='"$(VEPU_MODULE)"') \
 	$(if $(MIRROR_6_18),-DUVC_MODULE_6_18='"$(UVC_MODULE_6_18)"' -DVEPU_MODULE_6_18='"$(VEPU_MODULE_6_18)"')
 ifneq ($(strip $(MIRROR_FILES)),)
-OBJECTS += build/obj/base/drivers/kernel_modules.o
-$(TARGET): build/obj/base/drivers/kernel_modules.o
-build/obj/base/drivers/kernel_modules.o: $(BASE_SRC)/drivers/kernel_modules.S $(MIRROR_FILES)
+OBJECTS += $(OBJDIR)/base/drivers/kernel_modules.o
+$(TARGET): $(OBJDIR)/base/drivers/kernel_modules.o
+$(OBJDIR)/base/drivers/kernel_modules.o: $(BASE_SRC)/drivers/kernel_modules.S $(MIRROR_FILES)
 	@mkdir -p $(@D)
 	$(CC) -c $(MIRROR_DEFINES) $< -o $@
 endif
@@ -95,13 +107,13 @@ endif
 # running kernel has no File Sharing.
 SMB_MODULE ?= $(BASE_SRC)/../kernel/ksmbd/sample_base_smb.ko
 SMB_MODULE_6_18 ?= $(BASE_SRC)/../kernel/ksmbd-6.18/sample_base_smb-6.18.ko
-SMB_FILES := $(wildcard $(SMB_MODULE) $(SMB_MODULE_6_18))
+SMB_FILES := $(if $(filter 1,$(HOST_BUILD)),,$(wildcard $(SMB_MODULE) $(SMB_MODULE_6_18)))
 SMB_DEFINES := $(if $(wildcard $(SMB_MODULE)),-DSMB_MODULE='"$(SMB_MODULE)"') \
 	$(if $(wildcard $(SMB_MODULE_6_18)),-DSMB_MODULE_6_18='"$(SMB_MODULE_6_18)"')
 ifneq ($(SMB_FILES),)
-OBJECTS += build/obj/base/drivers/smb_module.o
-$(TARGET): build/obj/base/drivers/smb_module.o
-build/obj/base/drivers/smb_module.o: $(BASE_SRC)/drivers/smb_module.S $(SMB_FILES)
+OBJECTS += $(OBJDIR)/base/drivers/smb_module.o
+$(TARGET): $(OBJDIR)/base/drivers/smb_module.o
+$(OBJDIR)/base/drivers/smb_module.o: $(BASE_SRC)/drivers/smb_module.S $(SMB_FILES)
 	@mkdir -p $(@D)
 	$(CC) -c $(SMB_DEFINES) $< -o $@
 endif
