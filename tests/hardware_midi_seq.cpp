@@ -17,7 +17,7 @@ struct Seq { int client; std::string name = "temporary"; int from = 0, to = 0; }
 struct ClientInfo { int client; const char* name; };
 struct PortInfo { int client, port; const char* name; unsigned capability, type; };
 std::vector<Seq*> seqs;
-int next_client = 40, opens = 0, connects = 0, disconnects = 0, freed = 0, output_result = 0;
+int next_client = 40, opens = 0, connects = 0, disconnects = 0, freed = 0, output_result = 0, card_scans = 0;
 bool present = true;
 unsigned caps = read_caps | write_caps;
 std::deque<std::pair<int, snd_seq_event_t>> inbox; // snd_seq_event_input's result and event
@@ -27,6 +27,7 @@ ClientInfo* of(const snd_seq_client_info_t* info) { return reinterpret_cast<Clie
 PortInfo* of(const snd_seq_port_info_t* info) { return reinterpret_cast<PortInfo*>(const_cast<snd_seq_port_info_t*>(info)); }
 int subscribe(int port, int client, int their_port, int& count, int step) {
     assert(port == 7 && client == 24 && their_port == 3);
+    if (step < 0 && !count) return -ENOENT; // gone with the client
     count += step;
     assert(count >= 0);
     ++(step > 0 ? connects : disconnects);
@@ -35,7 +36,7 @@ int subscribe(int port, int client, int their_port, int& count, int step) {
 } // namespace
 
 extern "C" {
-int __wrap_snd_card_next(int* card) { *card = -1; return 0; } // no rawmidi cards
+int __wrap_snd_card_next(int* card) { ++card_scans; *card = -1; return 0; } // no rawmidi cards
 int __wrap_snd_seq_open(snd_seq_t** seq, const char*, int, int) {
     seqs.push_back(new Seq {next_client++});
     *seq = reinterpret_cast<snd_seq_t*>(seqs.back());
@@ -83,6 +84,10 @@ int __wrap_snd_seq_connect_from(snd_seq_t* s, int p, int c, int q) { return subs
 int __wrap_snd_seq_connect_to(snd_seq_t* s, int p, int c, int q) { return subscribe(p, c, q, of(s)->to, 1); }
 int __wrap_snd_seq_disconnect_from(snd_seq_t* s, int p, int c, int q) { return subscribe(p, c, q, of(s)->from, -1); }
 int __wrap_snd_seq_disconnect_to(snd_seq_t* s, int p, int c, int q) { return subscribe(p, c, q, of(s)->to, -1); }
+int __wrap_snd_seq_get_port_subscription(snd_seq_t* s, snd_seq_port_subscribe_t* sub) {
+    const bool in = snd_seq_port_subscribe_get_dest(sub)->client == of(s)->client;
+    return (in ? of(s)->from : of(s)->to) > 0 ? 0 : -ENOENT;
+}
 int __wrap_snd_seq_event_input(snd_seq_t*, snd_seq_event_t** event) {
     if (inbox.empty()) return -EAGAIN;
     *event = new snd_seq_event_t(inbox.front().second);
@@ -160,6 +165,11 @@ int main() {
         assert(midi.rescan() && disconnects == 2 && midi.open_ports().ports.empty());
         present = true;
         assert(!midi.rescan() && connects == 4 && midi.open_ports().ports.size() == 1 && opens == 1);
+        // Its client gone and back under the same number between two scans, its subscriptions with it: subscribed
+        // again, and what its input held let go.
+        seqs[0]->from = seqs[0]->to = 0;
+        assert(midi.rescan() && connects == 6 && disconnects == 2 && midi.open_ports().ports.size() == 1);
+        assert(!midi.rescan() && connects == 6);
 
         // The inventory (--hardware) leaves out its own client and the app's.
         const auto inventory = HardwareMidi::enumerate();
@@ -176,7 +186,10 @@ int main() {
             midi.read([](const MidiPortInfo&, const MidiPacket&) { assert(false); });
             const auto ports = midi.open_ports().ports;
             assert(connects == 1 && ports.size() == 1 && ports[0].input == (one_way == read_caps) && ports[0].output == !ports[0].input);
+            caps = read_caps | write_caps; // the other way added since: subscribed that way too
+            assert(!midi.rescan() && connects == 2 && midi.open_ports().ports[0].input && midi.open_ports().ports[0].output);
         }
-        assert(disconnects == 1 && seqs.empty());
+        assert(disconnects == 2 && seqs.empty());
     }
+    assert(!card_scans); // the sequencer there: rawmidi left alone
 }

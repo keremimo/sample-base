@@ -58,8 +58,14 @@ std::vector<MidiPortInfo> HardwareMidi::enumerate_ports([[maybe_unused]] snd_seq
     std::vector<MidiPortInfo> result;
     snd_ctl_card_info_t* card_info; snd_ctl_card_info_alloca(&card_info);
     snd_rawmidi_info_t* info; snd_rawmidi_info_alloca(&info);
+#ifdef HOST_BUILD
+    // With the sequencer no rawmidi: a device's substream held open here is closed to the host's other apps.
+    const bool raw = !seq;
+#else
+    const bool raw = true;
+#endif
     int card = -1;
-    for (unsigned cards = 0; cards < 64 && snd_card_next(&card) >= 0 && card >= 0; ++cards) {
+    for (unsigned cards = 0; raw && cards < 64 && snd_card_next(&card) >= 0 && card >= 0; ++cards) {
         snd_ctl_t* ctl = nullptr;
         std::string address = "hw:" + std::to_string(card);
         if (snd_ctl_open(&ctl, address.c_str(), SND_CTL_NONBLOCK) < 0) continue;
@@ -183,17 +189,42 @@ bool HardwareMidi::open_seq() {
 #endif
 }
 
-void HardwareMidi::setup_seq_port(Port& port) {
 #ifdef HOST_BUILD
-    if (!open_seq()) return;
+// Whether `sender`'s events still go to `dest`: a client that left took its subscriptions, one back under the same
+// number has none.
+static bool subscribed(snd_seq_t* seq, int sender_client, int sender_port, int dest_client, int dest_port) {
+    snd_seq_port_subscribe_t* sub; snd_seq_port_subscribe_alloca(&sub);
+    const snd_seq_addr_t sender {uint8_t(sender_client), uint8_t(sender_port)}, dest {uint8_t(dest_client), uint8_t(dest_port)};
+    snd_seq_port_subscribe_set_sender(sub, &sender);
+    snd_seq_port_subscribe_set_dest(sub, &dest);
+    return snd_seq_get_port_subscription(seq, sub) >= 0;
+}
+#endif
+
+bool HardwareMidi::setup_seq_port(Port& port) {
+#ifdef HOST_BUILD
+    if (!open_seq()) return false;
     port.seq = seq;
     port.seq_port = seq_port;
+    const int own = snd_seq_client_id(seq);
+    bool gone = false;
+    if (port.seq_in && (!port.info.input || !subscribed(seq, port.dest_client, port.dest_port, own, seq_port))) {
+        snd_seq_disconnect_from(seq, seq_port, port.dest_client, port.dest_port);
+        port.seq_in = false;
+        gone = true;
+    }
+    if (port.seq_out && (!port.info.output || !subscribed(seq, own, seq_port, port.dest_client, port.dest_port))) {
+        snd_seq_disconnect_to(seq, seq_port, port.dest_client, port.dest_port);
+        port.seq_out = false;
+    }
     if (port.info.input && !port.seq_in && snd_seq_connect_from(seq, seq_port, port.dest_client, port.dest_port) >= 0)
         port.seq_in = true;
     if (port.info.output && !port.seq_out && snd_seq_connect_to(seq, seq_port, port.dest_client, port.dest_port) >= 0)
         port.seq_out = true;
+    return gone;
 #else
     (void)port;
+    return false;
 #endif
 }
 
@@ -223,10 +254,11 @@ bool HardwareMidi::rescan() {
                    info.name == port->info.name && info.driver == port->info.driver;
         });
         if (match == found.end()) { lost = lost || port->input != nullptr || port->seq_in; return true; }
+        port->info.input = match->input; port->info.output = match->output; // as it is now
         return false;
     }), ports.end());
     for (auto& port : ports) {
-        if (port->is_seq) { setup_seq_port(*port); continue; }
+        if (port->is_seq) { lost = setup_seq_port(*port) || lost; continue; }
         if (port->info.output && !port->output && snd_rawmidi_open(nullptr, &port->output, port->info.address.c_str(), SND_RAWMIDI_NONBLOCK) < 0) port->output = nullptr;
         if (port->info.input && !port->input) open_input(port->input, port->info.address, port->stamped);
     }

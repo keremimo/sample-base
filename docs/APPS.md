@@ -177,8 +177,10 @@ ALSA, FreeType, fontconfig, libdrm and libsystemd too. Then:
   (`Options::sd_card_root`).
 - The screen's font is Liberation Sans, from the system's fonts.
 - Audio goes to the host's ALSA default; audio input stays off unless
-  `--audio-input PCM` names one. MIDI comes and goes through rawmidi ports
-  and the ALSA sequencer's (`seq:client:port` in `--hardware`). USB-C
+  `--audio-input PCM` names one. MIDI comes and goes through the ALSA
+  sequencer's ports (`seq:client:port` in `--hardware`), which leave a
+  device free for the host's other apps; through rawmidi ports only
+  without the sequencer. USB-C
   audio, Screen Mirror, the usb0 network, the mixer and the jack detect
   stay off.
 - The runtime directory is `$XDG_RUNTIME_DIR/sample-base`, else

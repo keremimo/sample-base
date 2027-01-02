@@ -85,7 +85,8 @@ class RuntimeTests(unittest.TestCase):
                        "snd_seq_port_info_set_type", "snd_seq_port_info_get_type", "snd_seq_query_next_client",
                        "snd_seq_query_next_port", "snd_seq_create_port", "snd_seq_connect_from", "snd_seq_connect_to",
                        "snd_seq_disconnect_from", "snd_seq_disconnect_to", "snd_seq_event_input", "snd_seq_event_input_pending",
-                       "snd_seq_free_event", "snd_seq_event_output_direct", "snd_seq_poll_descriptors")
+                       "snd_seq_free_event", "snd_seq_event_output_direct", "snd_seq_poll_descriptors",
+                       "snd_seq_get_port_subscription")
             compile_fixture(binary, "tests/hardware_midi_seq.cpp", "src/drivers/hardware_midi.cpp", "src/drivers/platform.cpp",
                             extra=("-DHOST_BUILD", "-lasound", *("-Wl,--wrap=" + name for name in symbols)))
             subprocess.run([str(binary)], check=True, timeout=10)

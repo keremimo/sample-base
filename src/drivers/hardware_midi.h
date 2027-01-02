@@ -88,7 +88,7 @@ private:
     snd_midi_event_t* seq_coder = nullptr; // MIDI bytes to and from its events
     bool seq_tried = false;                // opened once, or failed with alsa-lib's message
     bool open_seq();
-    void setup_seq_port(Port& port);
+    bool setup_seq_port(Port& port); // true if its input subscription was gone
 };
 
 #ifdef HOST_BUILD
