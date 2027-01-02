@@ -56,11 +56,12 @@ class RuntimeTests(unittest.TestCase):
                 compile_fixture(binary, "tests/options.cpp", "src/runtime/options.cpp", extra=extra)
                 subprocess.run([str(binary)], check=True, timeout=5)
 
-    def test_host_runtime_dir_is_private_and_held_by_one_app(self):
-        with tempfile.TemporaryDirectory() as temp:
-            binary = Path(temp) / "control"
-            compile_fixture(binary, "tests/control_socket.cpp", "src/runtime/control_socket.cpp", extra=("-DHOST_BUILD",))
-            subprocess.run([str(binary), temp], check=True, timeout=5)
+    def test_runtime_dir_is_private_and_a_host_one_held_by_one_app(self):
+        for name, extra in (("mpc", ()), ("host", ("-DHOST_BUILD",))):
+            with tempfile.TemporaryDirectory() as temp:
+                binary = Path(temp) / ("control-" + name)
+                compile_fixture(binary, "tests/control_socket.cpp", "src/runtime/control_socket.cpp", extra=extra)
+                subprocess.run([str(binary), temp], check=True, timeout=5)
 
     def test_midi_hotplug_partial_output_and_disconnect_panic(self):
         with tempfile.TemporaryDirectory() as temp:

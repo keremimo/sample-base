@@ -22,9 +22,13 @@ const char* const socket_name = "/control.sock";
 void make_private(const std::string& runtime) {
     std::filesystem::create_directories(runtime);
     struct stat directory {};
-    require(lstat(runtime.c_str(), &directory) == 0 && S_ISDIR(directory.st_mode) && directory.st_uid == geteuid() &&
-                (directory.st_mode & 077) == 0,
-            "Runtime directory must be private, owned by this user and not a link");
+#ifdef HOST_BUILD
+    const bool found = lstat(runtime.c_str(), &directory) == 0; // a link is refused
+#else
+    const bool found = stat(runtime.c_str(), &directory) == 0; // /run/sample-base links to the release folder
+#endif
+    require(found && S_ISDIR(directory.st_mode) && directory.st_uid == geteuid() && (directory.st_mode & 077) == 0,
+            "Runtime directory must be private, owned by this user and, on a host build, not a link");
 }
 } // namespace
 

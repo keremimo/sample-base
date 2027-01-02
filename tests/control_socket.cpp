@@ -14,7 +14,8 @@ static bool refused(const std::string& runtime) {
     return false;
 }
 
-// A host build's runtime directory: private, and one app's at a time.
+// The runtime directory is private; on a host build it is no link and one app's at a time, on the
+// MPC /run/sample-base links to the release folder.
 int main(int, char** argv) {
     umask(0077); // as main() sets it
     const std::string shared = std::string(argv[1]) + "/shared";
@@ -23,6 +24,11 @@ int main(int, char** argv) {
     assert(refused(shared));
     const std::string linked = std::string(argv[1]) + "/linked", target = std::string(argv[1]) + "/target";
     mkdir(target.c_str(), 0700);
+#ifndef HOST_BUILD
+    assert(symlink(target.c_str(), linked.c_str()) == 0 && !refused(linked));
+    const std::string open_link = std::string(argv[1]) + "/open-link";
+    assert(symlink(shared.c_str(), open_link.c_str()) == 0 && refused(open_link));
+#else
     assert(symlink(target.c_str(), linked.c_str()) == 0 && refused(linked));
 
     const std::string taken = std::string(argv[1]) + "/taken";
@@ -34,4 +40,5 @@ int main(int, char** argv) {
     assert(!refused(taken));
     assert(!refused(taken)); // its own lock, taken again
     assert(refused(target));  // one runtime directory a process
+#endif
 }
