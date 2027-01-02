@@ -159,6 +159,56 @@ itself. The system demo (`src/demos/system/`) reads all of these.
   events, in `session()` for every thread, `jack()` on each change and the
   `jacks` command. Nothing is rerouted unless the app does it.
 
+## Running on a desktop host
+
+A host build runs an app on a desktop Linux computer, with a window for the
+screen: `./build-host.sh` builds `build-host/sample-base` (GTK 3 and Qt 6
+windows where their development packages are found; `HOST_SCREEN_GTK=0` or
+`HOST_SCREEN_QT=0` leaves one out). It needs the development packages of
+ALSA, FreeType, fontconfig, libdrm and libsystemd too. Then:
+
+```sh
+./build-host/sample-base --sd-card-root /path/to/card
+```
+
+- `--screen gtk` or `--screen qt` picks the window; without it, Qt on KDE and
+  LXQt, else GTK; with neither built in, or `--headless`, no window.
+- `--sd-card-root DIR`: the SD card's stand-in, for the app
+  (`Options::sd_card_root`).
+- The screen's font is Liberation Sans, from the system's fonts.
+- Audio goes to the host's ALSA default; audio input stays off unless
+  `--audio-input PCM` names one. MIDI comes and goes through the ALSA
+  sequencer's ports (`seq:client:port` in `--hardware`), which leave a
+  device free for the host's other apps; through rawmidi ports only
+  without the sequencer. USB-C
+  audio, Screen Mirror, the usb0 network, the mixer and the jack detect
+  stay off.
+- The runtime directory is `$XDG_RUNTIME_DIR/sample-base`, else
+  `/tmp/sample-base-<uid>`; one app runs in it at a time.
+- The window shows the panel's controls: click the buttons and pads, drag
+  the knobs, the fader and the wheel round (a click on the wheel is its
+  push), scroll over them. Closing the window ends the app, or asks it to
+  leave its own way (`App::window_closed()`).
+- The window is named after the app (`--app`; its class and Wayland app id
+  too, for a `.desktop` file to match). Its icon is the app's
+  `App::host_icons()`, PNG bytes that `tools/host_icon.py` writes from an
+  SVG, else the base's sixteen grey pads (`docs/images/host-icon.svg`).
+- The keys, by their place on a US keyboard whatever the layout:
+  - Z-V, A-F, Q-R and 1-4: the pads, pad 1 on Z.
+  - Space: Play, Stop while playing. Esc: Stop. Backspace: Erase.
+  - Enter: wheel Push (ends the app unless the app claims Push).
+  - Left and Right: the wheel. Up and Down: Plus and Minus.
+  - 5 and 6, 7 and 8, 9 and 0: K1, K2 and K3 down and up. Page Down and
+    Page Up: the fader.
+  - F1-F3: B1-B3. Y: Sample. U: SEQ. I: Pad FX. P: Knob FX. B: Pad Bank.
+    N: Note Repeat. H: Chop. J: Mute. K: Loop. L: 16 Levels. O: Sample
+    Select. T: Tap Tempo. Comma and period: Sample and SEQ Record. Shift:
+    Shift.
+  - Arrows, knob and fader keys repeat while held; holding Alt shows every
+    control's key.
+- The window's Shift button stays down until the next button or pad is
+  released, or Shift again.
+
 ## Updates from the card
 
 An app can install its own updates: the user copies the new release zip,

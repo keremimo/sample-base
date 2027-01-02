@@ -17,7 +17,7 @@
 //   service  Controller::run(): control commands and slow hardware requests
 //   screen   run_app(): up to 60 frames a second, as fast as the panel takes
 //            them; 10 a second once the screen stands still
-// The screen thread's counters (Display::Stats, plus the last draw).
+// The screen thread's counters (DisplayStats, plus the last draw).
 struct ScreenStats {
     std::atomic<uint64_t> presented {0}, pushed {0}, pixels {0}, clips {0};
     std::atomic<uint32_t> last_push_us {0}, max_push_us {0}, full_push_us {0}, draw_us {0};

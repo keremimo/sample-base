@@ -4,6 +4,7 @@
 #include "drivers/audio.h"
 #include "drivers/codec_power.h"
 #include "drivers/display.h"
+#include "drivers/display_host.h"
 #include "drivers/mixer.h"
 #include "drivers/screen_mirror.h"
 #include "drivers/usb_audio.h"
@@ -15,11 +16,13 @@
 #include "runtime/screen.h"
 #include "runtime/session.h"
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <csignal>
 #include <iostream>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <thread>
 
 namespace {
@@ -39,7 +42,7 @@ void record_mirror(Session::Mirror& out, const ScreenMirrorStatus& status) {
     out.network.store(status.network); out.port.store(status.port); out.viewers.store(uint16_t(status.viewers));
 }
 
-void record_screen(ScreenStats& screen, const Display::Stats& stats, std::chrono::steady_clock::duration draw) {
+void record_screen(ScreenStats& screen, const DisplayStats& stats, std::chrono::steady_clock::duration draw) {
     screen.presented.store(stats.presented, std::memory_order_relaxed);
     screen.pushed.store(stats.pushed, std::memory_order_relaxed);
     screen.pixels.store(stats.pixels, std::memory_order_relaxed);
@@ -70,13 +73,33 @@ std::unique_ptr<AudioDevice> open_audio(const Options& options, AudioFormat want
 
 int run_app(App& app, const Options& options) {
     signal(SIGINT, signal_handler); signal(SIGTERM, signal_handler);
-    std::unique_ptr<Display> display;
+#ifdef HOST_BUILD
+    signal(SIGHUP, signal_handler); // the terminal closed
+#endif
+    std::unique_ptr<Screen> display;
+#ifdef HOST_GUI
+    HostWindow* window = nullptr;
+#endif
     juce::Typeface::Ptr prompt_font;
-    if (!options.headless) { prompt_font = load_typeface(); display = std::make_unique<Display>(); }
+    if (!options.headless) {
+        prompt_font = load_typeface();
+        if (options.screen != "drm") {
+#ifdef HOST_GUI
+            auto made = HostWindow::make(options.screen);
+            window = made.get();
+            display = std::move(made);
+#endif
+            if (!display) throw std::runtime_error("--screen " + options.screen + ": not built in");
+        } else {
+            display = std::make_unique<Display>();
+        }
+    }
+#ifndef HOST_BUILD
     // Before the gadget's rebind below, which makes networkd configure usb0 again.
     std::string network_error, network = keep_usb_network(network_error);
     if (!network.empty() || !network_error.empty())
         std::cout << "USB network: " << (network_error.empty() ? network : network_error) << std::endl;
+#endif
     // Before anything opens audio or MIDI: the gadget's rebind replaces its cards.
     if (options.usb_output == "auto" && options.usb_stems)
         std::cout << "USB-C audio: " << describe(widen_uac2_playback(UsbAudioOutput::channels)) << std::endl;
@@ -89,12 +112,29 @@ int run_app(App& app, const Options& options) {
     // start (its own thread does the work).
     ScreenMirrorMode mirror_mode = app.screen_mirror();
     std::unique_ptr<ScreenMirror> mirror;
+#ifndef HOST_BUILD // the MPC's USB-C webcam or stream
     if (display) mirror = std::make_unique<ScreenMirror>(mirror_mode);
+#endif
     auto audio = open_audio(options, requested, speaker_hold);
     usb_output.set_device_rate(audio->format().rate);
     Controller controller(app, options.surface_required, usb_output, options.usb_output == "auto", &speaker_hold);
     ControlServer server(options.runtime);
     Session session;
+#ifdef HOST_GUI
+    if (window) { // the window plays the surface; closing it ends the app, or asks it to leave
+        window->app_id = window->app_name = options.app == "demos" ? "sample-base" : options.app;
+        if (!window->app_name.empty()) window->app_name[0] = char(std::toupper(static_cast<unsigned char>(window->app_name[0])));
+        window->icons = app.host_icons();
+        if (window->icons.empty()) window->icons = host_default_icons();
+        window->on_input = [&](const MidiEvent& event) { controller.inject_surface(session, event); };
+        window->on_close = [&] {
+            if (app.window_closed()) return true;
+            session.running.store(false);
+            return false;
+        };
+        controller.host_screen = window;
+    }
+#endif
     // The format open now, before any thread starts: the service thread sets the USB-C gadget's rate from it
     // on its first pass, which may come before the audio thread's first block.
     session.audio.rate.store(audio->format().rate); session.audio.periods.store(audio->format().periods);
@@ -110,6 +150,9 @@ int run_app(App& app, const Options& options) {
                                     : std::chrono::steady_clock::time_point::max();
     std::thread audio_thread, control_thread;
     try {
+#ifdef HOST_GUI
+        if (window) window->start(); // up before the threads that feed it
+#endif
         // The audio thread runs one device at a time; a format change closes it and opens the next.
         audio_thread = std::thread([&] {
             while (true) {
@@ -178,10 +221,16 @@ int run_app(App& app, const Options& options) {
         session.running.store(false);
         if (audio_thread.joinable()) audio_thread.join();
         if (control_thread.joinable()) control_thread.join();
+#ifdef HOST_GUI
+        display.reset(); // the window's GUI thread uses the session and the controller
+#endif
         audio.reset();
         throw;
     }
     session.running.store(false); audio_thread.join(); control_thread.join();
+#ifdef HOST_GUI
+    display.reset(); // the window's GUI thread uses the session and the controller
+#endif
     move_now_route().hook.store(nullptr, std::memory_order_release);
     // The codec powers down before the controller's mixer restores the speaker switch, so restoring it does
     // not start the speaker's amplifier for the moment before.

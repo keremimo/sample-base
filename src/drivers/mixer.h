@@ -7,11 +7,18 @@
 #include <string>
 #include <vector>
 
+// The codec's card; empty on a host build (mixer and jack detect stay closed).
+#ifdef HOST_BUILD
+constexpr const char* i2s_card = "";
+#else
+constexpr const char* i2s_card = "hw:I2S";
+#endif
+
 // ALSA controls, including DAPM switches and read-only jack detection. Only
 // explicit commands change routes; every changed value is restored on exit.
 class HardwareMixer {
 public:
-    explicit HardwareMixer(const std::string& card = "hw:I2S");
+    explicit HardwareMixer(const std::string& card = i2s_card);
     ~HardwareMixer();
     HardwareMixer(const HardwareMixer&) = delete;
     HardwareMixer& operator=(const HardwareMixer&) = delete;

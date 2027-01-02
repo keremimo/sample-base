@@ -7,6 +7,7 @@
 #include <cstring>
 
 HardwareMixer::HardwareMixer(const std::string& card) {
+    if (card.empty()) return; // a host build (i2s_card)
     if (snd_ctl_open(&ctl, card.c_str(), SND_CTL_NONBLOCK) < 0) ctl = nullptr;
 }
 HardwareMixer::~HardwareMixer() {

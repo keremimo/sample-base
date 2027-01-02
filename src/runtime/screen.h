@@ -15,7 +15,9 @@ inline juce::AffineTransform screen_transform(const DisplayCanvas& canvas) {
     return juce::AffineTransform::scale(float(canvas.scale)).translated(float(canvas.x), float(canvas.y));
 }
 
-// The Liberation Sans file on the MPC, or its Debian path for host builds.
+// The Liberation Sans file: beside the binary, the MPC's, or on a host build
+// the first under /usr/share/fonts or /usr/local/share/fonts. Else the Debian
+// path.
 juce::String default_font_path();
 // Loads a font file once, for drawing text. Throws when it cannot.
 juce::Typeface::Ptr load_typeface(const juce::String& path = default_font_path());

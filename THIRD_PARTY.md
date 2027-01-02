@@ -4,7 +4,8 @@
 
 Standalone app, built-in synth and project tooling: Copyright (C) 2026
 Kerem Kilic (Ellic Studio), AGPL-3.0-only, except the adapted MIT privacy
-checker identified below. The full AGPL text is in `LICENSE`.
+checker identified below. The desktop host files, Copyright Markus Sunela,
+use the same licence. The full AGPL text is in `LICENSE`.
 
 ## JUCE
 
@@ -24,6 +25,14 @@ No JUCE source or downloaded dependency binaries are tracked here.
 Plugins project (`mpc-sample-plugins`). Its MIT notice, Copyright (c) 2026
 MPC Sample Plugins contributors, is retained in `LICENSES/MPC-Plugins-MIT.txt`.
 No sibling checkout is a build dependency.
+
+## Virtual MPC Sample key map
+
+The host window's key map is adapted from `orrpunk-art/virtual-mpc-sample`:
+https://github.com/orrpunk-art/virtual-mpc-sample
+
+Its MIT notice, Copyright (c) 2026 orrpunk-art, is retained in
+`LICENSES/Virtual-MPC-Sample-MIT.txt`.
 
 ## Kernel modules
 

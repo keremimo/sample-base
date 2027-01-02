@@ -19,6 +19,7 @@ JackDetect::~JackDetect() { close_card(); }
 
 void JackDetect::open_card() {
     retry_ns = monotonic_ns() + second_ns;
+    if (card.empty()) { ctl = nullptr; return; } // a host build (i2s_card)
     if (snd_ctl_open(&ctl, card.c_str(), SND_CTL_NONBLOCK) < 0) { ctl = nullptr; return; }
     events = snd_ctl_subscribe_events(ctl, 1) >= 0;
     read_values();

@@ -11,6 +11,7 @@
 #include "drivers/power_button.h"
 #include "drivers/system_services.h"
 #include "drivers/usb_audio.h"
+#include "drivers/display_host.h"
 #include "runtime/app.h"
 #include "runtime/session.h"
 #include "surface/leds.h"
@@ -42,14 +43,26 @@ public:
     // Service thread. Returns once session.running is cleared and the MIDI
     // thread has stopped; a failure sets session.failed.
     void run(Session& session, ControlServer& server);
+#ifdef HOST_GUI
+    // A host build's window, set before run(): it gets the surface's lights and answers the position request.
+    HostScreen* host_screen = nullptr;
+    // The window's GUI thread: a surface message, as if the panel sent it.
+    void inject_surface(Session& session, const MidiEvent& event);
+#endif
 private:
     struct MidiSendRequest { std::array<char, 64> address {}; MidiPacket packet; };
+#ifdef HOST_GUI
+    struct SurfaceRequest { MidiEvent event; uint64_t timestamp_ns; };
+#endif
     struct MidiCatalog { std::string json; std::vector<std::string> outputs; MidiPorts ports; };
 
     // controller.cpp
     void run_midi(Session& session);
     void midi_packet(Session& session, const MidiPortInfo& port, const MidiPacket& packet, bool syncing);
     void surface_event(Session& session, MidiEvent midi, bool syncing, uint64_t timestamp_ns);
+#ifdef HOST_GUI
+    void synthetic_surface_event(Session& session, const MidiEvent& event, uint64_t timestamp_ns, bool syncing = false);
+#endif
     void gamepad_event(Session& session, const GamepadEvent& event);
     void move_event(Session& session, const MoveInput& event);
     void record_surface_packets();
@@ -133,5 +146,10 @@ private:
     MidiQueue<32, MidiSendRequest> midi_output;
     MidiQueue<32, GamepadEvent> gamepad_requests; // `gamepad`: keys and sticks as if by hand
     MidiQueue<32, MoveInput> move_requests;       // `move`: the Move's controls as if by hand
+#ifdef HOST_GUI
+    MidiQueue<256, SurfaceRequest> surface_requests; // the window's
+    // Note-offs the full queue could not take, a bit per note: channel 1's, then channel 10's.
+    std::array<std::atomic<uint64_t>, 4> surface_releases {};
+#endif
     std::atomic<bool> audition_requested {false}, sync_requested {false};
 };

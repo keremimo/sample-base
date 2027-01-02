@@ -6,6 +6,7 @@
 #include "drivers/platform.h"
 #include "drivers/screen_mirror.h"
 #include <algorithm>
+#include <array>
 #include <cstdio>
 
 std::string status_line(const Session& session, const App& app, const UsbAudioOutput& usb_output) {
@@ -41,11 +42,12 @@ std::string status_line(const Session& session, const App& app, const UsbAudioOu
 
 std::string surface_json(const SurfaceState& state) {
     std::ostringstream out; out << "{\"timestamp_ns\":" << state.last.timestamp_ns << ",\"pitch\":" << state.pitch << ",\"channel_pressure\":" << unsigned(state.channel_pressure);
-    for (const auto& pair : {std::make_pair("notes", &state.notes), std::make_pair("pressure", &state.pressure), std::make_pair("controls", &state.controls)}) {
-        out << ',' << json_string(pair.first) << ":[";
-        for (unsigned i = 0; i < pair.second->size(); ++i) { if (i) out << ','; out << unsigned((*pair.second)[i]); }
+    auto field = [&](const char* name, const std::array<uint8_t, 128>& values) {
+        out << ',' << json_string(name) << ":[";
+        for (unsigned i = 0; i < values.size(); ++i) { if (i) out << ','; out << unsigned(values[i]); }
         out << ']';
-    }
+    };
+    field("notes", state.notes); field("pressure", state.pressure); field("controls", state.controls);
     out << ",\"last\":[";
     for (unsigned i = 0; i < state.last.size; ++i) { if (i) out << ','; out << unsigned(state.last.bytes[i]); }
     return out.str() + "]}";
